@@ -1,8 +1,8 @@
 """
 PDF Enhancement Engine
 - OCR for scanned PDFs (makes text selectable/searchable)
-- Remove hyperlinks and optional link text
-- Add custom watermark
+- Remove hyperlinks and optional link text (including image-baked URLs)
+- Add custom watermark with proper opacity
 - Clean and rebuild PDF with proper metadata
 """
 
@@ -10,19 +10,18 @@ import os
 import io
 import re
 import logging
-from pathlib import Path
 
 import fitz  # PyMuPDF
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 import pytesseract
 from pdf2image import convert_from_path
-from reportlab.lib.pagesizes import letter, A4
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
-from reportlab.lib.colors import HexColor, Color
-import math
 
 logger = logging.getLogger(__name__)
+
+# URL regex used in multiple places
+URL_RE = re.compile(r'https?://\S+|www\.\S+', re.IGNORECASE)
 
 
 class PDFProcessor:
@@ -48,11 +47,9 @@ class PDFProcessor:
             self._ocr_pipeline(doc, stats)
             stats['ocr_applied'] = True
         else:
-            # Digital PDF: clean links, optionally rebuild
             stats['links_removed'] = self._remove_links(doc)
             doc.save(self.output_path, garbage=4, deflate=True, clean=True)
 
-        # Add watermark as overlay if requested
         if self.options.get('watermark_text'):
             self._add_watermark_overlay(self.output_path)
 
@@ -62,62 +59,46 @@ class PDFProcessor:
     # ── helpers ────────────────────────────────────────────────────────────────
 
     def _is_scanned(self, doc) -> bool:
-        """Heuristic: if most pages have very little selectable text, it's scanned."""
-        total_chars = 0
-        for page in doc:
-            total_chars += len(page.get_text().strip())
-        avg = total_chars / max(len(doc), 1)
-        return avg < 50  # fewer than 50 chars/page on average → likely scanned
+        total_chars = sum(len(p.get_text().strip()) for p in doc)
+        return (total_chars / max(len(doc), 1)) < 50
 
     def _remove_links(self, doc) -> int:
-        """Remove all hyperlink annotations and optionally their visible text."""
+        """Remove hyperlink annotations and optionally white-out visible URL text."""
         removed = 0
-        link_url_pattern = re.compile(
-            r'https?://\S+|www\.\S+',
-            re.IGNORECASE
-        )
-
         for page in doc:
-            # Remove annotation links
-            links = page.get_links()
-            for link in links:
+            for link in page.get_links():
                 page.delete_link(link)
                 removed += 1
 
-            # Remove annotation objects of type URI
-            annots_to_delete = []
-            for annot in page.annots():
-                if annot.type[0] in (fitz.PDF_ANNOT_LINK,):
-                    annots_to_delete.append(annot)
+            annots_to_delete = [a for a in page.annots() if a.type[0] == fitz.PDF_ANNOT_LINK]
             for annot in annots_to_delete:
                 page.delete_annot(annot)
 
-            # Optionally white-out visible URL text
             if self.options.get('remove_link_text'):
-                blocks = page.get_text("dict")["blocks"]
-                for block in blocks:
+                for block in page.get_text("dict")["blocks"]:
                     if block.get("type") != 0:
                         continue
                     for line in block.get("lines", []):
                         for span in line.get("spans", []):
-                            text = span.get("text", "")
-                            if link_url_pattern.search(text):
-                                bbox = fitz.Rect(span["bbox"])
-                                page.draw_rect(bbox, color=(1, 1, 1), fill=(1, 1, 1))
-
+                            if URL_RE.search(span.get("text", "")):
+                                page.draw_rect(
+                                    fitz.Rect(span["bbox"]),
+                                    color=(1, 1, 1), fill=(1, 1, 1)
+                                )
         return removed
 
     def _ocr_pipeline(self, doc, stats: dict):
         """
-        Full OCR pipeline for scanned PDFs:
-        1. Render each page to high-res image
-        2. OCR with tesseract (returns hOCR / text + bbox)
-        3. Rebuild as a proper searchable PDF using ReportLab
+        Full OCR pipeline:
+        1. Render pages to high-res PNG images
+        2. Optionally paint over URL regions detected by OCR (image-baked URLs)
+        3. Rebuild as searchable PDF (image background + invisible text layer)
         """
-        # First: remove links from the original if any
         stats['links_removed'] = self._remove_links(doc)
 
+        # FIX 1: track actual DPI so px_to_pt is always correct
         dpi = 300 if self.options.get('output_quality') == 'high' else 200
+        self._render_dpi = dpi
 
         logger.info(f"Converting pages to images at {dpi} DPI...")
         images = convert_from_path(
@@ -127,10 +108,6 @@ class PDFProcessor:
             thread_count=2
         )
 
-        # Build output PDF page by page using ReportLab
-        from reportlab.platypus import SimpleDocTemplate
-        pdf_pages = []
-
         tmp_dir = '/tmp/pdf_ocr_pages'
         os.makedirs(tmp_dir, exist_ok=True)
 
@@ -138,53 +115,82 @@ class PDFProcessor:
         for i, img in enumerate(images):
             logger.info(f"  OCR page {i+1}/{len(images)}")
             page_pdf_path = os.path.join(tmp_dir, f"page_{i:04d}.pdf")
-            self._render_ocr_page(img, page_pdf_path, i)
+            self._render_ocr_page(img, page_pdf_path)
             page_pdfs.append(page_pdf_path)
 
-        # Merge all page PDFs
         self._merge_pdfs(page_pdfs, self.output_path)
 
-        # Cleanup
         for p in page_pdfs:
             try:
                 os.remove(p)
             except Exception:
                 pass
 
-    def _render_ocr_page(self, pil_image: Image.Image, output_path: str, page_idx: int):
+    def _render_ocr_page(self, pil_image: Image.Image, output_path: str):
         """
-        Render one OCR'd page: background image + invisible text layer.
-        This gives you a searchable PDF that looks exactly like the original.
+        Render one page:
+        - Optionally erase URL regions from the PIL image (fixes image-baked URLs like footer)
+        - Embed as lossless PNG background (fixes blur vs JPEG)
+        - Overlay invisible OCR text for searchability
         """
-        img_w, img_h = pil_image.size
+        # Normalise mode early
+        if pil_image.mode not in ('RGB',):
+            pil_image = pil_image.convert('RGB')
 
-        # Run tesseract to get word-level bboxes
+        img_w, img_h = pil_image.size
+        dpi = getattr(self, '_render_dpi', 300)
+        # FIX 1: use actual render DPI for correct pt scaling
+        px_to_pt = 72.0 / dpi
+
+        # Run OCR once; reuse data for both URL removal and text overlay
         ocr_data = pytesseract.image_to_data(
             pil_image,
             output_type=pytesseract.Output.DICT,
             config='--oem 1 --psm 3'
         )
 
-        # Page dimensions for PDF (points, 1pt = 1/72 inch)
-        # At 300dpi: 1px = 72/300 pt
-        px_to_pt = 72.0 / 300.0
+        # FIX 2: paint over URL tokens directly on the PIL image pixels.
+        # This handles URLs baked into the scanned image (e.g. https://www.makaut.com footer).
+        # We group adjacent URL tokens on the same line into a single wider rect for a clean cover.
+        if self.options.get('remove_link_text'):
+            draw = ImageDraw.Draw(pil_image)
+            n = len(ocr_data['text'])
+            # Group tokens by (block_num, par_num, line_num) to merge adjacent URL pieces
+            line_url_boxes: dict = {}
+            for j in range(n):
+                word = ocr_data['text'][j]
+                if not word.strip():
+                    continue
+                if URL_RE.search(word):
+                    key = (ocr_data['block_num'][j], ocr_data['par_num'][j], ocr_data['line_num'][j])
+                    x0 = ocr_data['left'][j]
+                    y0 = ocr_data['top'][j]
+                    x1 = x0 + ocr_data['width'][j]
+                    y1 = y0 + ocr_data['height'][j]
+                    if key in line_url_boxes:
+                        ex0, ey0, ex1, ey1 = line_url_boxes[key]
+                        line_url_boxes[key] = (min(ex0, x0), min(ey0, y0), max(ex1, x1), max(ey1, y1))
+                    else:
+                        line_url_boxes[key] = (x0, y0, x1, y1)
+
+            for (x0, y0, x1, y1) in line_url_boxes.values():
+                pad = 4
+                draw.rectangle([x0 - pad, y0 - pad, x1 + pad, y1 + pad], fill=(255, 255, 255))
+            del draw
+
         page_w_pt = img_w * px_to_pt
         page_h_pt = img_h * px_to_pt
 
         c = canvas.Canvas(output_path, pagesize=(page_w_pt, page_h_pt))
 
-        # Draw the full-page image as background
+        # FIX 1: save as lossless PNG — eliminates JPEG compression blur entirely
         img_buf = io.BytesIO()
-        # Convert to RGB if needed (handles RGBA, palette modes etc.)
-        if pil_image.mode not in ('RGB', 'L'):
-            pil_image = pil_image.convert('RGB')
-        pil_image.save(img_buf, format='JPEG', quality=92, optimize=True)
+        pil_image.save(img_buf, format='PNG', optimize=False)
         img_buf.seek(0)
-        img_reader = ImageReader(img_buf)
-        c.drawImage(img_reader, 0, 0, width=page_w_pt, height=page_h_pt)
+        c.drawImage(ImageReader(img_buf), 0, 0, width=page_w_pt, height=page_h_pt)
 
-        # Invisible text overlay for searchability
-        c.setFillColorRGB(0, 0, 0, alpha=0)  # transparent
+        # Invisible text overlay for searchability / copy-paste
+        c.setFillColorRGB(0, 0, 0, alpha=0)
 
         n = len(ocr_data['text'])
         for j in range(n):
@@ -192,9 +198,7 @@ class PDFProcessor:
             conf = int(ocr_data['conf'][j])
             if not word.strip() or conf < 30:
                 continue
-
-            # Skip URLs if remove_link_text is on
-            if self.options.get('remove_link_text') and re.search(r'https?://|www\.', word, re.I):
+            if self.options.get('remove_link_text') and URL_RE.search(word):
                 continue
 
             x = ocr_data['left'][j] * px_to_pt
@@ -205,13 +209,11 @@ class PDFProcessor:
             if w <= 0 or h <= 0:
                 continue
 
-            # ReportLab origin is bottom-left; image origin is top-left
             y_rl = page_h_pt - y_top - h
-
             font_size = max(h * 0.85, 4)
+
             try:
                 c.setFont('Helvetica', font_size)
-                # Scale text to fit bbox width
                 text_w = c.stringWidth(word, 'Helvetica', font_size)
                 if text_w > 0:
                     c.saveState()
@@ -225,7 +227,6 @@ class PDFProcessor:
         c.save()
 
     def _merge_pdfs(self, page_paths: list, output_path: str):
-        """Merge individual page PDFs into one."""
         writer = fitz.open()
         for path in page_paths:
             page_doc = fitz.open(path)
@@ -235,7 +236,12 @@ class PDFProcessor:
         writer.close()
 
     def _add_watermark_overlay(self, pdf_path: str):
-        """Add a diagonal text watermark to every page of the PDF at pdf_path."""
+        """
+        FIX 3: PyMuPDF's insert_text does not support fill_opacity / alpha.
+        Solution: build a proper transparent watermark PDF with ReportLab
+        (which supports setFillColorRGB alpha natively), then overlay it onto
+        each page using PyMuPDF's show_pdf_page which respects transparency.
+        """
         text = self.options['watermark_text']
         opacity = float(self.options.get('watermark_opacity', 0.15))
         color_hex = self.options.get('watermark_color', '#888888').lstrip('#')
@@ -248,33 +254,58 @@ class PDFProcessor:
             r, g, b = 0.5, 0.5, 0.5
 
         doc = fitz.open(pdf_path)
-        for page in doc:
-            w, h = page.rect.width, page.rect.height
+        tmp_wm_dir = '/tmp/pdf_watermarks'
+        os.makedirs(tmp_wm_dir, exist_ok=True)
+        wm_pages = []
 
-            # Draw text diagonally at multiple positions
-            angle = 45
-            font_size = min(w, h) * 0.06
-            color = (r, g, b)
+        for i, page in enumerate(doc):
+            pw, ph = page.rect.width, page.rect.height
+            wm_path = os.path.join(tmp_wm_dir, f'wm_{i}.pdf')
+            self._make_watermark_page(wm_path, pw, ph, text, r, g, b, opacity)
+            wm_pages.append(wm_path)
 
-            positions = [
-                (w * 0.25, h * 0.35),
-                (w * 0.55, h * 0.65),
-                (w * 0.15, h * 0.70),
-                (w * 0.60, h * 0.25),
-            ]
+        doc.close()
 
-            for px, py in positions:
-                page.insert_text(
-                    (px, py),
-                    text,
-                    fontsize=font_size,
-                    color=color,
-                    rotate=angle,
-                    overlay=True,
-                    fill_opacity=opacity,
-                )
+        # Re-open and overlay the watermark pages
+        doc = fitz.open(pdf_path)
+        for i, page in enumerate(doc):
+            wm_doc = fitz.open(wm_pages[i])
+            page.show_pdf_page(page.rect, wm_doc, 0, overlay=True)
+            wm_doc.close()
 
         tmp_path = pdf_path + '.wm_tmp.pdf'
         doc.save(tmp_path, garbage=4, deflate=True)
         doc.close()
         os.replace(tmp_path, pdf_path)
+
+        for p in wm_pages:
+            try:
+                os.remove(p)
+            except Exception:
+                pass
+
+    def _make_watermark_page(self, path: str, pw: float, ph: float,
+                              text: str, r: float, g: float, b: float, opacity: float):
+        """Single-page transparent PDF with diagonal repeated watermark text."""
+        c = canvas.Canvas(path, pagesize=(pw, ph))
+        # ReportLab's setFillColorRGB alpha parameter works correctly here
+        c.setFillColorRGB(r, g, b, alpha=opacity)
+
+        font_size = min(pw, ph) * 0.06
+        c.setFont('Helvetica-Bold', font_size)
+
+        positions = [
+            (pw * 0.25, ph * 0.35),
+            (pw * 0.55, ph * 0.65),
+            (pw * 0.15, ph * 0.70),
+            (pw * 0.60, ph * 0.25),
+        ]
+
+        for (px, py) in positions:
+            c.saveState()
+            c.translate(px, py)
+            c.rotate(45)
+            c.drawCentredString(0, 0, text)
+            c.restoreState()
+
+        c.save()
