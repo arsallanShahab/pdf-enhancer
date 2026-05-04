@@ -1,0 +1,10 @@
+services:
+  pdf-enhancer:
+    build: .
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./outputs:/app/outputs   # enhanced PDFs persist here
+    restart: unless-stopped
+    environment:
+      - PYTHONUNBUFFERED=1
