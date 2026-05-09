@@ -83,8 +83,35 @@
         border-radius: var(--radius);
         padding: 28px;
         width: 100%;
-        max-width: 680px;
-        margin-bottom: 16px;
+        margin-bottom: 20px;
+      }
+
+      .layout-grid {
+        width: 100%;
+        max-width: 1000px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+        align-items: stretch;
+      }
+
+      @media (min-width: 800px) {
+        .layout-grid {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          grid-template-areas:
+            "upload options"
+            "action options";
+        }
+        #upload-card {
+          grid-area: upload;
+        }
+        #options-card {
+          grid-area: options;
+        }
+        #action-card {
+          grid-area: action;
+        }
       }
 
       .section-label {
@@ -437,140 +464,193 @@
       <div class="tagline">OCR · Delink · Watermark · Clean</div>
     </header>
 
-    <!-- Upload card -->
-    <div class="card" id="upload-card">
-      <div class="section-label">01 — Upload</div>
-      <div id="drop-zone">
-        <span class="icon">📄</span>
-        <div class="main-text">Drop your PDF here</div>
-        <div class="sub-text">or click to browse · max 100 MB</div>
-        <input type="file" id="file-input" accept=".pdf" />
-      </div>
-      <div id="file-name"></div>
-    </div>
-
-    <!-- Options card -->
-    <div class="card">
-      <div class="section-label">02 — Options</div>
-
-      <div class="options-grid">
-        <div class="toggle-row">
-          <div class="toggle-label">
-            OCR Enhancement
-            <small>Make scanned PDFs searchable</small>
-          </div>
-          <label class="toggle">
-            <input type="checkbox" id="opt-ocr" checked />
-            <span class="slider"></span>
-          </label>
+    <div class="layout-grid">
+      <!-- Upload card -->
+      <div class="card" id="upload-card">
+        <div class="section-label">01 — Upload</div>
+        <div id="drop-zone">
+          <span class="icon">📄</span>
+          <div class="main-text">Drop your PDFs here</div>
+          <div class="sub-text">or click to browse · max 100 MB</div>
+          <input type="file" id="file-input" accept=".pdf" multiple />
         </div>
-        <div class="toggle-row">
-          <div class="toggle-label">
-            Remove Links
-            <small>Strip all hyperlink annotations</small>
-          </div>
-          <label class="toggle">
-            <input type="checkbox" id="opt-remove-links" checked />
-            <span class="slider"></span>
-          </label>
-        </div>
-        <div class="toggle-row">
-          <div class="toggle-label">
-            Remove URL Text
-            <small>White-out visible URL strings</small>
-          </div>
-          <label class="toggle">
-            <input type="checkbox" id="opt-remove-link-text" />
-            <span class="slider"></span>
-          </label>
-        </div>
-        <div class="toggle-row">
-          <div class="toggle-label">
-            Ultra Quality
-            <small>400 DPI for sharper OCR</small>
-          </div>
-          <label class="toggle">
-            <input type="checkbox" id="opt-quality" />
-            <span class="slider"></span>
-          </label>
-        </div>
+        <div id="file-name"></div>
       </div>
 
-      <div class="section-label" style="margin-top: 4px">Output Style</div>
-      <div class="field" style="margin-bottom: 14px">
-        <label>PDF Reconstruction</label>
-        <select id="reconstruction-mode">
-          <option value="word_like" selected>
-            Word-like (text-first, recommended)
-          </option>
-          <option value="searchable_image">
-            Exact scan look (image + searchable text)
-          </option>
-        </select>
+      <!-- Options card -->
+      <div class="card" id="options-card">
+        <div class="section-label">02 — Options</div>
+
+        <div class="options-grid">
+          <div class="toggle-row">
+            <div class="toggle-label">
+              OCR Enhancement
+              <small>Make scanned PDFs searchable</small>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="opt-ocr" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div class="toggle-label">
+              Remove Links
+              <small>Strip all hyperlink annotations</small>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="opt-remove-links" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div class="toggle-label">
+              Remove URL Text
+              <small>White-out visible URL strings</small>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="opt-remove-link-text" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div class="toggle-label">
+              Strip Metadata
+              <small>Erase author, dates, software trace</small>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="opt-remove-metadata" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div class="toggle-label">
+              Redact PII
+              <small>Blackout SSN, CC, Phones, Emails</small>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="opt-redact-pii" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div class="toggle-label">
+              Export as ZIP + MD
+              <small>Include formatted Markdown</small>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="opt-export-markdown" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div class="toggle-label">
+              Ultra Quality
+              <small>400 DPI for sharper OCR</small>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="opt-quality" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="section-label" style="margin-top: 4px">Output Style</div>
+        <div class="field" style="margin-bottom: 14px">
+          <label>PDF Reconstruction</label>
+          <select id="reconstruction-mode">
+            <option value="word_like" selected>
+              Word-like (text-first, recommended)
+            </option>
+            <option value="searchable_image">
+              Exact scan look (image + searchable text)
+            </option>
+          </select>
+        </div>
+
+        <div class="section-label" style="margin-top: 4px">
+          Watermark (optional)
+        </div>
+        <div class="wm-row">
+          <div class="field" style="flex: 2">
+            <label>Text</label>
+            <input type="text" id="wm-text" placeholder="e.g.  CONFIDENTIAL" />
+          </div>
+          <div class="field" style="flex: 0 0 auto">
+            <label>Color</label>
+            <input type="color" id="wm-color" value="#888888" />
+          </div>
+          <div class="field" style="flex: 1">
+            <label
+              >Opacity
+              <span class="opacity-val" id="opacity-val">15%</span></label
+            >
+            <input type="range" id="wm-opacity" min="5" max="60" value="15" />
+          </div>
+        </div>
+
+        <div class="field" style="margin-top: 14px">
+          <label>Invisible Watermark (Anti-Leak)</label>
+          <input
+            type="text"
+            id="inv-wm-text"
+            placeholder="Hidden string inside file metadata"
+          />
+        </div>
       </div>
 
-      <div class="section-label" style="margin-top: 4px">
-        Watermark (optional)
-      </div>
-      <div class="wm-row">
-        <div class="field" style="flex: 2">
-          <label>Text</label>
-          <input type="text" id="wm-text" placeholder="e.g.  CONFIDENTIAL" />
+      <!-- Action card -->
+      <div class="card" id="action-card">
+        <div id="progress-area">
+          <div class="section-label">Processing</div>
+          <div class="progress-bar-wrap">
+            <div
+              class="progress-bar-fill indeterminate"
+              id="progress-fill"
+            ></div>
+          </div>
+          <div class="progress-steps" id="progress-steps">
+            <div class="step active" id="step-upload">
+              <span class="dot">●</span> Uploading file…
+            </div>
+            <div class="step" id="step-analyze">
+              <span class="dot">○</span> Analyzing PDF type…
+            </div>
+            <div class="step" id="step-ocr">
+              <span class="dot">○</span> OCR / text extraction…
+            </div>
+            <div class="step" id="step-links">
+              <span class="dot">○</span> Removing links…
+            </div>
+            <div class="step" id="step-wm">
+              <span class="dot">○</span> Applying watermark…
+            </div>
+            <div class="step" id="step-export">
+              <span class="dot">○</span> Exporting clean PDF…
+            </div>
+          </div>
         </div>
-        <div class="field" style="flex: 0 0 auto">
-          <label>Color</label>
-          <input type="color" id="wm-color" value="#888888" />
-        </div>
-        <div class="field" style="flex: 1">
-          <label
-            >Opacity
-            <span class="opacity-val" id="opacity-val">15%</span></label
-          >
-          <input type="range" id="wm-opacity" min="5" max="60" value="15" />
-        </div>
-      </div>
-    </div>
 
-    <!-- Action card -->
-    <div class="card">
-      <div id="action-area">
-        <button id="process-btn" disabled>Select a PDF to begin →</button>
-        <div class="error-box" id="error-box"></div>
-      </div>
-
-      <div id="progress-area">
-        <div class="section-label">Processing</div>
-        <div class="progress-bar-wrap">
-          <div class="progress-bar-fill indeterminate" id="progress-fill"></div>
+        <div id="result-area">
+          <div class="result-icon">✅</div>
+          <div class="result-title">Enhancement Complete</div>
+          <div class="result-stats" id="result-stats"></div>
+          <a id="download-btn" href="#">⬇ Download Enhanced PDF</a>
+          <div
+            style="
+              margin-top: 24px;
+              margin-bottom: 24px;
+              border-bottom: 1px solid var(--border);
+            "
+          ></div>
         </div>
-        <div class="progress-steps" id="progress-steps">
-          <div class="step active" id="step-upload">
-            <span class="dot">●</span> Uploading file…
-          </div>
-          <div class="step" id="step-analyze">
-            <span class="dot">○</span> Analyzing PDF type…
-          </div>
-          <div class="step" id="step-ocr">
-            <span class="dot">○</span> OCR / text extraction…
-          </div>
-          <div class="step" id="step-links">
-            <span class="dot">○</span> Removing links…
-          </div>
-          <div class="step" id="step-wm">
-            <span class="dot">○</span> Applying watermark…
-          </div>
-          <div class="step" id="step-export">
-            <span class="dot">○</span> Exporting clean PDF…
+
+        <div id="action-area">
+          <button id="process-btn" disabled>Select a PDF to begin →</button>
+          <div class="error-box" id="error-box"></div>
+          <div style="margin-top: 14px; text-align: center">
+            <button id="reset-btn" style="display: none">Clear File</button>
           </div>
         </div>
-      </div>
-
-      <div id="result-area">
-        <div class="result-icon">✅</div>
-        <div class="result-title">Enhancement Complete</div>
-        <div class="result-stats" id="result-stats"></div>
-        <a id="download-btn" href="#">⬇ Download Enhanced PDF</a>
-        <button id="reset-btn">Process another</button>
       </div>
     </div>
 
@@ -589,7 +669,7 @@
       const resultArea = document.getElementById("result-area");
       const errorBox = document.getElementById("error-box");
 
-      let selectedFile = null;
+      let selectedFiles = [];
 
       // Drag-and-drop
       dropZone.addEventListener("dragover", (e) => {
@@ -602,18 +682,44 @@
       dropZone.addEventListener("drop", (e) => {
         e.preventDefault();
         dropZone.classList.remove("drag-over");
-        const f = e.dataTransfer.files[0];
-        if (f) setFile(f);
+        const files = Array.from(e.dataTransfer.files).filter(
+          (f) =>
+            f.type === "application/pdf" ||
+            f.name.toLowerCase().endsWith(".pdf"),
+        );
+        if (files.length > 0) setFiles(files);
       });
+      document
+        .getElementById("drop-zone")
+        .addEventListener("click", () => fileInput.click());
       fileInput.addEventListener("change", () => {
-        if (fileInput.files[0]) setFile(fileInput.files[0]);
+        if (fileInput.files.length > 0) setFiles(Array.from(fileInput.files));
       });
 
-      function setFile(f) {
-        selectedFile = f;
-        fileName.textContent = `📎 ${f.name} (${(f.size / 1024 / 1024).toFixed(1)} MB)`;
+      function setFiles(files) {
+        selectedFiles = files;
+        if (files.length === 1) {
+          fileName.textContent = `📎 ${files[0].name} (${(files[0].size / 1024 / 1024).toFixed(1)} MB)`;
+        } else {
+          const totalSize = files.reduce((acc, f) => acc + f.size, 0);
+          fileName.textContent = `📎 ${files.length} PDFs selected (${(totalSize / 1024 / 1024).toFixed(1)} MB)`;
+        }
         processBtn.disabled = false;
         processBtn.textContent = "Enhance PDF →";
+        resultArea.style.display = "none";
+        document.getElementById("reset-btn").style.display = "none";
+        errorBox.style.display = "none";
+
+        // Reset step indicators
+        [
+          "step-upload",
+          "step-analyze",
+          "step-ocr",
+          "step-links",
+          "step-wm",
+          "step-export",
+        ].forEach((s, i) => setStep(s, i === 0 ? "active" : ""));
+        document.getElementById("step-upload").className = "step";
       }
 
       // Opacity label
@@ -660,7 +766,7 @@
       }
 
       processBtn.addEventListener("click", async () => {
-        if (!selectedFile) return;
+        if (!selectedFiles || selectedFiles.length === 0) return;
 
         const hasOCR = document.getElementById("opt-ocr").checked;
         const hasWM = !!document.getElementById("wm-text").value.trim();
@@ -673,7 +779,7 @@
         simulateSteps(hasOCR, hasWM);
 
         const form = new FormData();
-        form.append("file", selectedFile);
+        selectedFiles.forEach((f) => form.append("file", f));
         form.append("ocr_enabled", hasOCR);
         form.append(
           "remove_links",
@@ -702,6 +808,22 @@
         form.append(
           "watermark_color",
           document.getElementById("wm-color").value,
+        );
+        form.append(
+          "inv_watermark",
+          document.getElementById("inv-wm-text").value.trim(),
+        );
+        form.append(
+          "remove_metadata",
+          document.getElementById("opt-remove-metadata").checked,
+        );
+        form.append(
+          "redact_pii",
+          document.getElementById("opt-redact-pii").checked,
+        );
+        form.append(
+          "export_markdown",
+          document.getElementById("opt-export-markdown").checked,
         );
 
         try {
@@ -735,9 +857,15 @@
       function showResult(data) {
         progressArea.style.display = "none";
         resultArea.style.display = "block";
+        actionArea.style.display = "block";
+        processBtn.textContent = "Reprocess with new settings ↻";
+        document.getElementById("reset-btn").style.display = "inline-block";
 
         const s = data.stats || {};
+        const isBulk = s.files_processed && s.files_processed > 1;
+
         const pills = [
+          isBulk ? `📁 ${s.files_processed} files processed` : "",
           `📄 ${s.pages} page${s.pages !== 1 ? "s" : ""}`,
           s.ocr_applied ? "🔍 OCR applied" : "✏ Digital text",
           s.links_removed > 0
@@ -755,13 +883,14 @@
       }
 
       document.getElementById("reset-btn").addEventListener("click", () => {
-        selectedFile = null;
+        selectedFiles = [];
         fileInput.value = "";
         fileName.textContent = "";
         processBtn.disabled = true;
-        processBtn.textContent = "Select a PDF to begin →";
+        processBtn.textContent = "Select PDFs to begin →";
         resultArea.style.display = "none";
         actionArea.style.display = "block";
+        document.getElementById("reset-btn").style.display = "none";
         errorBox.style.display = "none";
         // Reset step indicators
         [

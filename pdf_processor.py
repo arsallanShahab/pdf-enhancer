@@ -11,6 +11,7 @@ import io
 import re
 import logging
 import tempfile
+import zipfile
 
 import fitz  # PyMuPDF
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
@@ -24,6 +25,13 @@ logger = logging.getLogger(__name__)
 # URL regex used in multiple places
 URL_RE = re.compile(r'https?://\S+|www\.\S+', re.IGNORECASE)
 
+# PII regex patterns
+PII_PATTERNS = [
+    re.compile(r'[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+'), # Email
+    re.compile(r'\b\d{3}-\d{2}-\d{4}\b'), # SSN
+    re.compile(r'\b(?:\d[ -]*?){13,16}\b'), # Credit Cards
+    re.compile(r'\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}') # Phone
+]
 
 class PDFProcessor:
     def __init__(self, input_path: str, output_path: str, options: dict):
@@ -40,6 +48,9 @@ class PDFProcessor:
             'ocr_applied': False,
             'reconstruction_mode': reconstruction_mode,
             'watermark_added': bool(self.options.get('watermark_text')),
+            'metadata_stripped': self.options.get('remove_metadata', False),
+            'pii_redacted': self.options.get('redact_pii', False),
+            'export_markdown': self.options.get('export_markdown', False),
         }
 
         is_scanned = self._is_scanned(doc)
@@ -50,14 +61,41 @@ class PDFProcessor:
             self._ocr_pipeline(doc, stats)
             stats['ocr_applied'] = True
         else:
-            if self.options.get('remove_links', True) or self.options.get('remove_link_text'):
-                stats['links_removed'] = self._remove_links(doc)
-            doc.save(self.output_path, garbage=4, deflate=True, clean=True)
+            if self.options.get('remove_links', True) or self.options.get('remove_link_text') or self.options.get('redact_pii'):
+                stats['links_removed'] = self._remove_links_and_pii(doc)
+            
+            # Save properly handling output_path which might skip the zip if export_markdown is True
+            temp_pdf_path = self.output_path if not self.options.get('export_markdown') else self.output_path + "_tmp.pdf"
+            doc.save(temp_pdf_path, garbage=4, deflate=True, clean=True)
+            self._temp_pdf = temp_pdf_path
+
+        # If OCR was used, self.output_path contains the merged PDF, 
+        # so lets keep a reference to where the PDF is right now.
+        pdf_file_path = getattr(self, '_temp_pdf', self.output_path)
+
+        if self.options.get('remove_metadata'):
+            self._remove_pdf_metadata(pdf_file_path)
+            
+        if self.options.get('inv_watermark'):
+            self._add_invisible_watermark(pdf_file_path)
 
         if self.options.get('watermark_text'):
-            self._add_watermark_overlay(self.output_path)
-
+            self._add_watermark_overlay(pdf_file_path)
+            
         doc.close()
+        
+        if self.options.get('export_markdown'):
+            import zipfile
+            md_path = self.output_path + ".md"
+            self._extract_markdown(pdf_file_path, md_path)
+            
+            with zipfile.ZipFile(self.output_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
+                zipf.write(pdf_file_path, os.path.basename(self.input_path).replace('.pdf', '_enhanced.pdf'))
+                zipf.write(md_path, os.path.basename(self.input_path).replace('.pdf', '.md'))
+                
+            os.remove(pdf_file_path)
+            os.remove(md_path)
+
         return stats
 
     # ── helpers ────────────────────────────────────────────────────────────────
@@ -66,8 +104,8 @@ class PDFProcessor:
         total_chars = sum(len(p.get_text().strip()) for p in doc)
         return (total_chars / max(len(doc), 1)) < 50
 
-    def _remove_links(self, doc) -> int:
-        """Remove hyperlink annotations and optionally white-out visible URL text."""
+    def _remove_links_and_pii(self, doc) -> int:
+        """Remove hyperlink annotations and optionally white-out visible URL text or redact PII."""
         removed = 0
         for page in doc:
             if self.options.get('remove_links', True):
@@ -82,17 +120,32 @@ class PDFProcessor:
                 for annot in annots_to_delete:
                     page.delete_annot(annot)
 
-            if self.options.get('remove_link_text'):
+            # Process text blocks for URL whiteout or PII black-out
+            if self.options.get('remove_link_text') or self.options.get('redact_pii'):
                 for block in page.get_text("dict")["blocks"]:
                     if block.get("type") != 0:
                         continue
                     for line in block.get("lines", []):
                         for span in line.get("spans", []):
-                            if URL_RE.search(span.get("text", "")):
+                            text = span.get("text", "")
+                            
+                            # Check URL whiting out
+                            if self.options.get('remove_link_text') and URL_RE.search(text):
                                 page.draw_rect(
                                     fitz.Rect(span["bbox"]),
                                     color=(1, 1, 1), fill=(1, 1, 1)
                                 )
+                                continue # Skip checking PII if already whited out
+                                
+                            # Check PII redaction
+                            if self.options.get('redact_pii'):
+                                for pii_regex in PII_PATTERNS:
+                                    if pii_regex.search(text):
+                                        page.draw_rect(
+                                            fitz.Rect(span["bbox"]),
+                                            color=(0, 0, 0), fill=(0, 0, 0)
+                                        )
+                                        break
         return removed
 
     def _ocr_pipeline(self, doc, stats: dict):
@@ -103,8 +156,8 @@ class PDFProcessor:
         3. Rebuild as searchable PDF (image background + invisible text layer)
            or as word-like text-first PDF from OCR layout
         """
-        if self.options.get('remove_links', True):
-            stats['links_removed'] = self._remove_links(doc)
+        if self.options.get('remove_links', True) or self.options.get('remove_link_text') or self.options.get('redact_pii'):
+            stats['links_removed'] = self._remove_links_and_pii(doc)
 
         # FIX 1: track actual DPI so px_to_pt is always correct
         quality = self.options.get('output_quality', 'high')
@@ -177,29 +230,44 @@ class PDFProcessor:
             config='--oem 1 --psm 3'
         )
 
-        if self.options.get('remove_link_text'):
+        if self.options.get('remove_link_text') or self.options.get('redact_pii'):
             draw = ImageDraw.Draw(pil_image)
             n = len(ocr_data['text'])
-            line_url_boxes: dict = {}
+            line_masks: dict = {}
             for j in range(n):
                 word = ocr_data['text'][j]
                 if not word.strip():
                     continue
-                if URL_RE.search(word):
+                
+                needs_mask = False
+                mask_color = (255, 255, 255) # Default white for links
+                
+                if self.options.get('remove_link_text') and URL_RE.search(word):
+                    needs_mask = True
+                elif self.options.get('redact_pii'):
+                    for pii_regex in PII_PATTERNS:
+                        if pii_regex.search(word):
+                            needs_mask = True
+                            mask_color = (0, 0, 0) # Black for PII
+                            break
+                            
+                if needs_mask:
                     key = (ocr_data['block_num'][j], ocr_data['par_num'][j], ocr_data['line_num'][j])
                     x0 = ocr_data['left'][j]
                     y0 = ocr_data['top'][j]
                     x1 = x0 + ocr_data['width'][j]
                     y1 = y0 + ocr_data['height'][j]
-                    if key in line_url_boxes:
-                        ex0, ey0, ex1, ey1 = line_url_boxes[key]
-                        line_url_boxes[key] = (min(ex0, x0), min(ey0, y0), max(ex1, x1), max(ey1, y1))
+                    if key in line_masks:
+                        ex0, ey0, ex1, ey1, old_col = line_masks[key]
+                        # Prioritize black mask if mixed
+                        c = mask_color if mask_color == (0,0,0) else old_col 
+                        line_masks[key] = (min(ex0, x0), min(ey0, y0), max(ex1, x1), max(ey1, y1), c)
                     else:
-                        line_url_boxes[key] = (x0, y0, x1, y1)
+                        line_masks[key] = (x0, y0, x1, y1, mask_color)
 
-            for (x0, y0, x1, y1) in line_url_boxes.values():
+            for (x0, y0, x1, y1, color) in line_masks.values():
                 pad = 4
-                draw.rectangle([x0 - pad, y0 - pad, x1 + pad, y1 + pad], fill=(255, 255, 255))
+                draw.rectangle([x0 - pad, y0 - pad, x1 + pad, y1 + pad], fill=color)
             del draw
 
         page_w_pt = img_w * px_to_pt
@@ -221,7 +289,16 @@ class PDFProcessor:
                 conf = -1
             if not word.strip() or conf < 30:
                 continue
+            
+            skip = False
             if self.options.get('remove_link_text') and URL_RE.search(word):
+                skip = True
+            elif self.options.get('redact_pii'):
+                for pii_regex in PII_PATTERNS:
+                    if pii_regex.search(word):
+                        skip = True
+                        break
+            if skip:
                 continue
 
             x = ocr_data['left'][j] * px_to_pt
@@ -278,7 +355,16 @@ class PDFProcessor:
                 conf = -1
             if not word or conf < 45:
                 continue
+                
+            skip = False
             if self.options.get('remove_link_text') and URL_RE.search(word):
+                skip = True
+            elif self.options.get('redact_pii'):
+                for pii_regex in PII_PATTERNS:
+                    if pii_regex.search(word):
+                        skip = True
+                        break
+            if skip:
                 continue
 
             line_key = (ocr_data['block_num'][j], ocr_data['par_num'][j], ocr_data['line_num'][j])
@@ -388,3 +474,76 @@ class PDFProcessor:
             c.restoreState()
 
         c.save()
+
+    def _add_invisible_watermark(self, pdf_path: str):
+        """Injects a hidden string into the PDF as an invisible text layer"""
+        text = self.options['inv_watermark']
+        doc = fitz.open(pdf_path)
+        for page in doc:
+            # Drop perfectly transparent text slightly off-view
+            page.insert_text(
+                (-10, -10), 
+                text, 
+                fontsize=2,
+                color=(1, 1, 1), 
+                fill_opacity=0, 
+                stroke_opacity=0
+            )
+        doc.saveIncore()
+        doc.close()
+
+    def _remove_pdf_metadata(self, pdf_path: str):
+        """Strips out all hidden PDF metadata fields for privacy."""
+        doc = fitz.open(pdf_path)
+        doc.set_metadata({
+            "creationDate": "",
+            "modDate": "",
+            "author": "",
+            "creator": "",
+            "producer": "",
+            "title": "",
+            "subject": "",
+            "keywords": ""
+        })
+        doc.saveIncore()
+        doc.close()
+
+    def _extract_markdown(self, pdf_path: str, out_md_path: str):
+        """Converts structural text blocks from the PDF into reasonable Markdown."""
+        doc = fitz.open(pdf_path)
+        md_lines = []
+        
+        for i, page in enumerate(doc):
+            md_lines.append(f"\n<!-- Page {i+1} -->\n")
+            blocks = page.get_text("dict")["blocks"]
+            for b in blocks:
+                if b.get('type') != 0: # not text
+                    continue
+                
+                # Heuristic: largest font in block determines header level
+                max_size = 0
+                block_text = ""
+                for line in b.get("lines", []):
+                    for span in line.get("spans", []):
+                        max_size = max(max_size, span.get("size", 0))
+                        block_text += span.get("text", "") + " "
+                    block_text += "\n"
+                
+                block_text = block_text.strip()
+                if not block_text:
+                    continue
+                    
+                # Simple heading heuristics
+                if max_size > 20:
+                    md_lines.append(f"# {block_text}\n\n")
+                elif max_size > 14:
+                    md_lines.append(f"## {block_text}\n\n")
+                elif max_size > 11:
+                    md_lines.append(f"### {block_text}\n\n")
+                else:
+                    md_lines.append(f"{block_text}\n\n")
+        
+        doc.close()
+        
+        with open(out_md_path, 'w', encoding='utf-8') as f:
+            f.write("".join(md_lines))

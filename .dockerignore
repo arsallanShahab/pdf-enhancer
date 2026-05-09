@@ -9,12 +9,12 @@ venv/
 env/
 ENV/
 .env
-.env.*
+.env.\*
 
 # Python caches and test artifacts
 
-__pycache__/
-*.py[cod]
+**pycache**/
+\*.py[cod]
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
@@ -25,7 +25,7 @@ htmlcov/
 
 uploads/
 outputs/
-*.log
+\*.log
 
 # OS files
 
