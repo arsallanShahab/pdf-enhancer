@@ -4,13 +4,14 @@ A local Docker tool to clean, enhance, and watermark PDFs.
 
 ## What it does
 
-| Feature | Description |
-|---|---|
-| **OCR** | Detects scanned PDFs and applies Tesseract OCR — making text selectable, copyable, and searchable |
-| **Remove links** | Strips all hyperlink annotations (the clickable kind) |
-| **Remove URL text** | Optionally whites-out visible URL strings (like `https://www.makaut.com`) |
-| **Watermark** | Adds diagonal text watermark with custom color and opacity |
-| **Clean rebuild** | Rebuilds the PDF with garbage collection and compression |
+| Feature               | Description                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------- |
+| **OCR**               | Detects scanned PDFs and applies Tesseract OCR — making text selectable, copyable, and searchable |
+| **Word-like rebuild** | Reconstructs scanned pages into text-first PDFs for a cleaner, native-PDF feel                    |
+| **Remove links**      | Strips all hyperlink annotations (the clickable kind)                                             |
+| **Remove URL text**   | Optionally whites-out visible URL strings (like `https://www.makaut.com`)                         |
+| **Watermark**         | Adds diagonal text watermark with custom color and opacity                                        |
+| **Clean rebuild**     | Rebuilds the PDF with garbage collection and compression                                          |
 
 ## Requirements
 
@@ -41,7 +42,8 @@ Subsequent starts are instant.
 4. Hit **Enhance PDF**
 5. Download the result
 
-Enhanced files are also saved to `./outputs/` on your machine.
+Enhanced files are also saved to `./outputs/` on your machine and downloaded as:
+`<original_file_name>_enhanced.pdf`
 
 ## Stop / restart
 
@@ -73,12 +75,14 @@ pdf-enhancer/
 ## Customization
 
 **Add more OCR languages** — edit the Dockerfile:
+
 ```dockerfile
 RUN apt-get install -y tesseract-ocr-hin tesseract-ocr-ben  # Hindi, Bengali
 ```
 
 **Change port** — edit `docker-compose.yml`:
+
 ```yaml
 ports:
-  - "8080:5000"   # access at localhost:8080
+  - "8080:5000" # access at localhost:8080
 ```

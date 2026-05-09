@@ -1,634 +1,779 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PDF Enhancer</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
-<style>
-  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PDF Enhancer</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
 
-  :root {
-    --bg: #0d0d0f;
-    --surface: #141418;
-    --surface2: #1c1c22;
-    --border: #2a2a32;
-    --accent: #e8ff47;
-    --accent2: #47c8ff;
-    --text: #f0f0f4;
-    --muted: #6b6b7a;
-    --success: #47ff8f;
-    --error: #ff4763;
-    --radius: 12px;
-  }
+      :root {
+        --bg: #0d0d0f;
+        --surface: #141418;
+        --surface2: #1c1c22;
+        --border: #2a2a32;
+        --accent: #e8ff47;
+        --accent2: #47c8ff;
+        --text: #f0f0f4;
+        --muted: #6b6b7a;
+        --success: #47ff8f;
+        --error: #ff4763;
+        --radius: 12px;
+      }
 
-  body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: 'DM Mono', monospace;
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 40px 20px;
-    background-image:
-      radial-gradient(ellipse 80% 50% at 20% -10%, rgba(232,255,71,0.07) 0%, transparent 60%),
-      radial-gradient(ellipse 60% 40% at 80% 110%, rgba(71,200,255,0.06) 0%, transparent 60%);
-  }
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font-family: "DM Mono", monospace;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 40px 20px;
+        background-image:
+          radial-gradient(
+            ellipse 80% 50% at 20% -10%,
+            rgba(232, 255, 71, 0.07) 0%,
+            transparent 60%
+          ),
+          radial-gradient(
+            ellipse 60% 40% at 80% 110%,
+            rgba(71, 200, 255, 0.06) 0%,
+            transparent 60%
+          );
+      }
 
-  header {
-    text-align: center;
-    margin-bottom: 48px;
-  }
-  .logo {
-    font-family: 'Syne', sans-serif;
-    font-weight: 800;
-    font-size: clamp(2rem, 5vw, 3.2rem);
-    letter-spacing: -0.03em;
-    line-height: 1;
-    color: var(--text);
-  }
-  .logo span { color: var(--accent); }
-  .tagline {
-    margin-top: 10px;
-    color: var(--muted);
-    font-size: 0.8rem;
-    letter-spacing: 0.15em;
-    text-transform: uppercase;
-  }
+      header {
+        text-align: center;
+        margin-bottom: 48px;
+      }
+      .logo {
+        font-family: "Syne", sans-serif;
+        font-weight: 800;
+        font-size: clamp(2rem, 5vw, 3.2rem);
+        letter-spacing: -0.03em;
+        line-height: 1;
+        color: var(--text);
+      }
+      .logo span {
+        color: var(--accent);
+      }
+      .tagline {
+        margin-top: 10px;
+        color: var(--muted);
+        font-size: 0.8rem;
+        letter-spacing: 0.15em;
+        text-transform: uppercase;
+      }
 
-  .card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 28px;
-    width: 100%;
-    max-width: 680px;
-    margin-bottom: 16px;
-  }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 28px;
+        width: 100%;
+        max-width: 680px;
+        margin-bottom: 16px;
+      }
 
-  .section-label {
-    font-family: 'Syne', sans-serif;
-    font-size: 0.7rem;
-    font-weight: 700;
-    letter-spacing: 0.2em;
-    text-transform: uppercase;
-    color: var(--muted);
-    margin-bottom: 16px;
-  }
+      .section-label {
+        font-family: "Syne", sans-serif;
+        font-size: 0.7rem;
+        font-weight: 700;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin-bottom: 16px;
+      }
 
-  /* Drop zone */
-  #drop-zone {
-    border: 2px dashed var(--border);
-    border-radius: var(--radius);
-    padding: 48px 24px;
-    text-align: center;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    position: relative;
-    overflow: hidden;
-  }
-  #drop-zone:hover, #drop-zone.drag-over {
-    border-color: var(--accent);
-    background: rgba(232,255,71,0.04);
-  }
-  #drop-zone .icon {
-    font-size: 2.5rem;
-    margin-bottom: 12px;
-    display: block;
-  }
-  #drop-zone .main-text {
-    font-family: 'Syne', sans-serif;
-    font-size: 1.1rem;
-    font-weight: 600;
-    color: var(--text);
-  }
-  #drop-zone .sub-text {
-    font-size: 0.75rem;
-    color: var(--muted);
-    margin-top: 6px;
-  }
-  #drop-zone input[type="file"] {
-    position: absolute; inset: 0; opacity: 0; cursor: pointer;
-  }
-  #file-name {
-    margin-top: 12px;
-    font-size: 0.78rem;
-    color: var(--accent);
-    min-height: 18px;
-  }
+      /* Drop zone */
+      #drop-zone {
+        border: 2px dashed var(--border);
+        border-radius: var(--radius);
+        padding: 48px 24px;
+        text-align: center;
+        cursor: pointer;
+        transition: all 0.2s ease;
+        position: relative;
+        overflow: hidden;
+      }
+      #drop-zone:hover,
+      #drop-zone.drag-over {
+        border-color: var(--accent);
+        background: rgba(232, 255, 71, 0.04);
+      }
+      #drop-zone .icon {
+        font-size: 2.5rem;
+        margin-bottom: 12px;
+        display: block;
+      }
+      #drop-zone .main-text {
+        font-family: "Syne", sans-serif;
+        font-size: 1.1rem;
+        font-weight: 600;
+        color: var(--text);
+      }
+      #drop-zone .sub-text {
+        font-size: 0.75rem;
+        color: var(--muted);
+        margin-top: 6px;
+      }
+      #drop-zone input[type="file"] {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        cursor: pointer;
+      }
+      #file-name {
+        margin-top: 12px;
+        font-size: 0.78rem;
+        color: var(--accent);
+        min-height: 18px;
+      }
 
-  /* Toggle options */
-  .options-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    margin-bottom: 20px;
-  }
-  .toggle-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background: var(--surface2);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 12px 14px;
-    gap: 10px;
-  }
-  .toggle-label {
-    font-size: 0.78rem;
-    color: var(--text);
-    line-height: 1.3;
-  }
-  .toggle-label small { display: block; color: var(--muted); font-size: 0.68rem; margin-top: 2px; }
+      /* Toggle options */
+      .options-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-bottom: 20px;
+      }
+      .toggle-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: var(--surface2);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 12px 14px;
+        gap: 10px;
+      }
+      .toggle-label {
+        font-size: 0.78rem;
+        color: var(--text);
+        line-height: 1.3;
+      }
+      .toggle-label small {
+        display: block;
+        color: var(--muted);
+        font-size: 0.68rem;
+        margin-top: 2px;
+      }
 
-  .toggle {
-    position: relative;
-    width: 40px;
-    height: 22px;
-    flex-shrink: 0;
-  }
-  .toggle input { opacity: 0; width: 0; height: 0; }
-  .slider {
-    position: absolute; inset: 0;
-    background: var(--border);
-    border-radius: 22px;
-    cursor: pointer;
-    transition: 0.2s;
-  }
-  .slider::before {
-    content: '';
-    position: absolute;
-    height: 16px; width: 16px;
-    left: 3px; bottom: 3px;
-    background: white;
-    border-radius: 50%;
-    transition: 0.2s;
-  }
-  input:checked + .slider { background: var(--accent); }
-  input:checked + .slider::before { transform: translateX(18px); background: #0d0d0f; }
+      .toggle {
+        position: relative;
+        width: 40px;
+        height: 22px;
+        flex-shrink: 0;
+      }
+      .toggle input {
+        opacity: 0;
+        width: 0;
+        height: 0;
+      }
+      .slider {
+        position: absolute;
+        inset: 0;
+        background: var(--border);
+        border-radius: 22px;
+        cursor: pointer;
+        transition: 0.2s;
+      }
+      .slider::before {
+        content: "";
+        position: absolute;
+        height: 16px;
+        width: 16px;
+        left: 3px;
+        bottom: 3px;
+        background: white;
+        border-radius: 50%;
+        transition: 0.2s;
+      }
+      input:checked + .slider {
+        background: var(--accent);
+      }
+      input:checked + .slider::before {
+        transform: translateX(18px);
+        background: #0d0d0f;
+      }
 
-  /* Watermark section */
-  .wm-row {
-    display: flex;
-    gap: 10px;
-    align-items: flex-end;
-    flex-wrap: wrap;
-  }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    flex: 1;
-    min-width: 120px;
-  }
-  .field label {
-    font-size: 0.7rem;
-    color: var(--muted);
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-  }
-  .field input[type="text"],
-  .field input[type="range"],
-  .field select {
-    background: var(--surface2);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    color: var(--text);
-    font-family: 'DM Mono', monospace;
-    font-size: 0.82rem;
-    padding: 9px 12px;
-    outline: none;
-    transition: border-color 0.2s;
-    width: 100%;
-  }
-  .field input[type="text"]:focus,
-  .field select:focus {
-    border-color: var(--accent);
-  }
-  .field input[type="color"] {
-    width: 44px;
-    height: 38px;
-    padding: 2px;
-    border-radius: 7px;
-    border: 1px solid var(--border);
-    background: var(--surface2);
-    cursor: pointer;
-  }
-  .field input[type="range"] {
-    padding: 4px 0;
-    accent-color: var(--accent);
-  }
-  .opacity-val {
-    font-size: 0.72rem;
-    color: var(--accent);
-    text-align: right;
-  }
+      /* Watermark section */
+      .wm-row {
+        display: flex;
+        gap: 10px;
+        align-items: flex-end;
+        flex-wrap: wrap;
+      }
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        flex: 1;
+        min-width: 120px;
+      }
+      .field label {
+        font-size: 0.7rem;
+        color: var(--muted);
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+      .field input[type="text"],
+      .field input[type="range"],
+      .field select {
+        background: var(--surface2);
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        color: var(--text);
+        font-family: "DM Mono", monospace;
+        font-size: 0.82rem;
+        padding: 9px 12px;
+        outline: none;
+        transition: border-color 0.2s;
+        width: 100%;
+      }
+      .field input[type="text"]:focus,
+      .field select:focus {
+        border-color: var(--accent);
+      }
+      .field input[type="color"] {
+        width: 44px;
+        height: 38px;
+        padding: 2px;
+        border-radius: 7px;
+        border: 1px solid var(--border);
+        background: var(--surface2);
+        cursor: pointer;
+      }
+      .field input[type="range"] {
+        padding: 4px 0;
+        accent-color: var(--accent);
+      }
+      .opacity-val {
+        font-size: 0.72rem;
+        color: var(--accent);
+        text-align: right;
+      }
 
-  /* Process button */
-  #process-btn {
-    width: 100%;
-    padding: 16px;
-    background: var(--accent);
-    color: #0d0d0f;
-    border: none;
-    border-radius: var(--radius);
-    font-family: 'Syne', sans-serif;
-    font-size: 1rem;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    position: relative;
-    overflow: hidden;
-  }
-  #process-btn:hover:not(:disabled) {
-    background: #f5ff8a;
-    transform: translateY(-1px);
-    box-shadow: 0 8px 24px rgba(232,255,71,0.25);
-  }
-  #process-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-    transform: none;
-  }
+      /* Process button */
+      #process-btn {
+        width: 100%;
+        padding: 16px;
+        background: var(--accent);
+        color: #0d0d0f;
+        border: none;
+        border-radius: var(--radius);
+        font-family: "Syne", sans-serif;
+        font-size: 1rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        cursor: pointer;
+        transition: all 0.2s ease;
+        position: relative;
+        overflow: hidden;
+      }
+      #process-btn:hover:not(:disabled) {
+        background: #f5ff8a;
+        transform: translateY(-1px);
+        box-shadow: 0 8px 24px rgba(232, 255, 71, 0.25);
+      }
+      #process-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+        transform: none;
+      }
 
-  /* Progress */
-  #progress-area {
-    display: none;
-  }
-  .progress-bar-wrap {
-    background: var(--surface2);
-    border-radius: 99px;
-    height: 6px;
-    overflow: hidden;
-    margin-bottom: 10px;
-  }
-  .progress-bar-fill {
-    height: 100%;
-    background: var(--accent);
-    border-radius: 99px;
-    transition: width 0.4s ease;
-    width: 0%;
-  }
-  .progress-bar-fill.indeterminate {
-    width: 40% !important;
-    animation: indeterminate 1.4s ease-in-out infinite;
-  }
-  @keyframes indeterminate {
-    0% { transform: translateX(-150%); }
-    100% { transform: translateX(350%); }
-  }
-  .progress-steps {
-    font-size: 0.75rem;
-    color: var(--muted);
-  }
-  .progress-steps .step {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 4px 0;
-    transition: color 0.3s;
-  }
-  .step.done { color: var(--success); }
-  .step.active { color: var(--accent); }
-  .step .dot { font-size: 0.6rem; }
+      /* Progress */
+      #progress-area {
+        display: none;
+      }
+      .progress-bar-wrap {
+        background: var(--surface2);
+        border-radius: 99px;
+        height: 6px;
+        overflow: hidden;
+        margin-bottom: 10px;
+      }
+      .progress-bar-fill {
+        height: 100%;
+        background: var(--accent);
+        border-radius: 99px;
+        transition: width 0.4s ease;
+        width: 0%;
+      }
+      .progress-bar-fill.indeterminate {
+        width: 40% !important;
+        animation: indeterminate 1.4s ease-in-out infinite;
+      }
+      @keyframes indeterminate {
+        0% {
+          transform: translateX(-150%);
+        }
+        100% {
+          transform: translateX(350%);
+        }
+      }
+      .progress-steps {
+        font-size: 0.75rem;
+        color: var(--muted);
+      }
+      .progress-steps .step {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 0;
+        transition: color 0.3s;
+      }
+      .step.done {
+        color: var(--success);
+      }
+      .step.active {
+        color: var(--accent);
+      }
+      .step .dot {
+        font-size: 0.6rem;
+      }
 
-  /* Result */
-  #result-area {
-    display: none;
-    text-align: center;
-  }
-  .result-icon { font-size: 2.5rem; margin-bottom: 12px; }
-  .result-title {
-    font-family: 'Syne', sans-serif;
-    font-size: 1.2rem;
-    font-weight: 700;
-    margin-bottom: 6px;
-  }
-  .result-stats {
-    font-size: 0.75rem;
-    color: var(--muted);
-    margin-bottom: 20px;
-    line-height: 1.8;
-  }
-  .stat-pill {
-    display: inline-block;
-    background: var(--surface2);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 3px 10px;
-    margin: 2px;
-    font-size: 0.72rem;
-    color: var(--accent2);
-  }
-  #download-btn {
-    display: inline-block;
-    padding: 14px 32px;
-    background: transparent;
-    border: 2px solid var(--accent);
-    color: var(--accent);
-    border-radius: var(--radius);
-    font-family: 'Syne', sans-serif;
-    font-size: 0.9rem;
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    text-decoration: none;
-    transition: all 0.2s ease;
-    margin-right: 10px;
-  }
-  #download-btn:hover {
-    background: var(--accent);
-    color: #0d0d0f;
-  }
-  #reset-btn {
-    padding: 14px 24px;
-    background: transparent;
-    border: 1px solid var(--border);
-    color: var(--muted);
-    border-radius: var(--radius);
-    font-family: 'DM Mono', monospace;
-    font-size: 0.8rem;
-    cursor: pointer;
-    transition: all 0.2s ease;
-  }
-  #reset-btn:hover { border-color: var(--text); color: var(--text); }
+      /* Result */
+      #result-area {
+        display: none;
+        text-align: center;
+      }
+      .result-icon {
+        font-size: 2.5rem;
+        margin-bottom: 12px;
+      }
+      .result-title {
+        font-family: "Syne", sans-serif;
+        font-size: 1.2rem;
+        font-weight: 700;
+        margin-bottom: 6px;
+      }
+      .result-stats {
+        font-size: 0.75rem;
+        color: var(--muted);
+        margin-bottom: 20px;
+        line-height: 1.8;
+      }
+      .stat-pill {
+        display: inline-block;
+        background: var(--surface2);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 3px 10px;
+        margin: 2px;
+        font-size: 0.72rem;
+        color: var(--accent2);
+      }
+      #download-btn {
+        display: inline-block;
+        padding: 14px 32px;
+        background: transparent;
+        border: 2px solid var(--accent);
+        color: var(--accent);
+        border-radius: var(--radius);
+        font-family: "Syne", sans-serif;
+        font-size: 0.9rem;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        text-decoration: none;
+        transition: all 0.2s ease;
+        margin-right: 10px;
+      }
+      #download-btn:hover {
+        background: var(--accent);
+        color: #0d0d0f;
+      }
+      #reset-btn {
+        padding: 14px 24px;
+        background: transparent;
+        border: 1px solid var(--border);
+        color: var(--muted);
+        border-radius: var(--radius);
+        font-family: "DM Mono", monospace;
+        font-size: 0.8rem;
+        cursor: pointer;
+        transition: all 0.2s ease;
+      }
+      #reset-btn:hover {
+        border-color: var(--text);
+        color: var(--text);
+      }
 
-  .error-box {
-    background: rgba(255,71,99,0.08);
-    border: 1px solid rgba(255,71,99,0.3);
-    border-radius: 8px;
-    padding: 12px 16px;
-    font-size: 0.8rem;
-    color: var(--error);
-    display: none;
-    margin-top: 12px;
-  }
+      .error-box {
+        background: rgba(255, 71, 99, 0.08);
+        border: 1px solid rgba(255, 71, 99, 0.3);
+        border-radius: 8px;
+        padding: 12px 16px;
+        font-size: 0.8rem;
+        color: var(--error);
+        display: none;
+        margin-top: 12px;
+      }
 
-  footer {
-    margin-top: 32px;
-    font-size: 0.7rem;
-    color: var(--muted);
-    text-align: center;
-    line-height: 1.8;
-  }
-</style>
-</head>
-<body>
+      footer {
+        margin-top: 32px;
+        font-size: 0.7rem;
+        color: var(--muted);
+        text-align: center;
+        line-height: 1.8;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="logo">PDF <span>ENHANCE</span></div>
+      <div class="tagline">OCR · Delink · Watermark · Clean</div>
+    </header>
 
-<header>
-  <div class="logo">PDF <span>ENHANCE</span></div>
-  <div class="tagline">OCR · Delink · Watermark · Clean</div>
-</header>
-
-<!-- Upload card -->
-<div class="card" id="upload-card">
-  <div class="section-label">01 — Upload</div>
-  <div id="drop-zone">
-    <span class="icon">📄</span>
-    <div class="main-text">Drop your PDF here</div>
-    <div class="sub-text">or click to browse · max 100 MB</div>
-    <input type="file" id="file-input" accept=".pdf">
-  </div>
-  <div id="file-name"></div>
-</div>
-
-<!-- Options card -->
-<div class="card">
-  <div class="section-label">02 — Options</div>
-
-  <div class="options-grid">
-    <div class="toggle-row">
-      <div class="toggle-label">
-        OCR Enhancement
-        <small>Make scanned PDFs searchable</small>
+    <!-- Upload card -->
+    <div class="card" id="upload-card">
+      <div class="section-label">01 — Upload</div>
+      <div id="drop-zone">
+        <span class="icon">📄</span>
+        <div class="main-text">Drop your PDF here</div>
+        <div class="sub-text">or click to browse · max 100 MB</div>
+        <input type="file" id="file-input" accept=".pdf" />
       </div>
-      <label class="toggle">
-        <input type="checkbox" id="opt-ocr" checked>
-        <span class="slider"></span>
-      </label>
+      <div id="file-name"></div>
     </div>
-    <div class="toggle-row">
-      <div class="toggle-label">
-        Remove Links
-        <small>Strip all hyperlink annotations</small>
+
+    <!-- Options card -->
+    <div class="card">
+      <div class="section-label">02 — Options</div>
+
+      <div class="options-grid">
+        <div class="toggle-row">
+          <div class="toggle-label">
+            OCR Enhancement
+            <small>Make scanned PDFs searchable</small>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="opt-ocr" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-label">
+            Remove Links
+            <small>Strip all hyperlink annotations</small>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="opt-remove-links" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-label">
+            Remove URL Text
+            <small>White-out visible URL strings</small>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="opt-remove-link-text" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-label">
+            Ultra Quality
+            <small>400 DPI for sharper OCR</small>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="opt-quality" />
+            <span class="slider"></span>
+          </label>
+        </div>
       </div>
-      <label class="toggle">
-        <input type="checkbox" id="opt-remove-links" checked>
-        <span class="slider"></span>
-      </label>
-    </div>
-    <div class="toggle-row">
-      <div class="toggle-label">
-        Remove URL Text
-        <small>White-out visible URL strings</small>
+
+      <div class="section-label" style="margin-top: 4px">Output Style</div>
+      <div class="field" style="margin-bottom: 14px">
+        <label>PDF Reconstruction</label>
+        <select id="reconstruction-mode">
+          <option value="word_like" selected>
+            Word-like (text-first, recommended)
+          </option>
+          <option value="searchable_image">
+            Exact scan look (image + searchable text)
+          </option>
+        </select>
       </div>
-      <label class="toggle">
-        <input type="checkbox" id="opt-remove-link-text">
-        <span class="slider"></span>
-      </label>
-    </div>
-    <div class="toggle-row">
-      <div class="toggle-label">
-        High Quality
-        <small>300 DPI (vs 200 DPI)</small>
+
+      <div class="section-label" style="margin-top: 4px">
+        Watermark (optional)
       </div>
-      <label class="toggle">
-        <input type="checkbox" id="opt-quality" checked>
-        <span class="slider"></span>
-      </label>
+      <div class="wm-row">
+        <div class="field" style="flex: 2">
+          <label>Text</label>
+          <input type="text" id="wm-text" placeholder="e.g.  CONFIDENTIAL" />
+        </div>
+        <div class="field" style="flex: 0 0 auto">
+          <label>Color</label>
+          <input type="color" id="wm-color" value="#888888" />
+        </div>
+        <div class="field" style="flex: 1">
+          <label
+            >Opacity
+            <span class="opacity-val" id="opacity-val">15%</span></label
+          >
+          <input type="range" id="wm-opacity" min="5" max="60" value="15" />
+        </div>
+      </div>
     </div>
-  </div>
 
-  <div class="section-label" style="margin-top:4px;">Watermark (optional)</div>
-  <div class="wm-row">
-    <div class="field" style="flex:2">
-      <label>Text</label>
-      <input type="text" id="wm-text" placeholder="e.g.  CONFIDENTIAL">
+    <!-- Action card -->
+    <div class="card">
+      <div id="action-area">
+        <button id="process-btn" disabled>Select a PDF to begin →</button>
+        <div class="error-box" id="error-box"></div>
+      </div>
+
+      <div id="progress-area">
+        <div class="section-label">Processing</div>
+        <div class="progress-bar-wrap">
+          <div class="progress-bar-fill indeterminate" id="progress-fill"></div>
+        </div>
+        <div class="progress-steps" id="progress-steps">
+          <div class="step active" id="step-upload">
+            <span class="dot">●</span> Uploading file…
+          </div>
+          <div class="step" id="step-analyze">
+            <span class="dot">○</span> Analyzing PDF type…
+          </div>
+          <div class="step" id="step-ocr">
+            <span class="dot">○</span> OCR / text extraction…
+          </div>
+          <div class="step" id="step-links">
+            <span class="dot">○</span> Removing links…
+          </div>
+          <div class="step" id="step-wm">
+            <span class="dot">○</span> Applying watermark…
+          </div>
+          <div class="step" id="step-export">
+            <span class="dot">○</span> Exporting clean PDF…
+          </div>
+        </div>
+      </div>
+
+      <div id="result-area">
+        <div class="result-icon">✅</div>
+        <div class="result-title">Enhancement Complete</div>
+        <div class="result-stats" id="result-stats"></div>
+        <a id="download-btn" href="#">⬇ Download Enhanced PDF</a>
+        <button id="reset-btn">Process another</button>
+      </div>
     </div>
-    <div class="field" style="flex:0 0 auto;">
-      <label>Color</label>
-      <input type="color" id="wm-color" value="#888888">
-    </div>
-    <div class="field" style="flex:1">
-      <label>Opacity <span class="opacity-val" id="opacity-val">15%</span></label>
-      <input type="range" id="wm-opacity" min="5" max="60" value="15">
-    </div>
-  </div>
-</div>
 
-<!-- Action card -->
-<div class="card">
-  <div id="action-area">
-    <button id="process-btn" disabled>Select a PDF to begin →</button>
-    <div class="error-box" id="error-box"></div>
-  </div>
+    <footer>
+      PDF Enhancer — runs 100% locally in Docker<br />
+      Your files never leave your machine
+    </footer>
 
-  <div id="progress-area">
-    <div class="section-label">Processing</div>
-    <div class="progress-bar-wrap">
-      <div class="progress-bar-fill indeterminate" id="progress-fill"></div>
-    </div>
-    <div class="progress-steps" id="progress-steps">
-      <div class="step active" id="step-upload"><span class="dot">●</span> Uploading file…</div>
-      <div class="step" id="step-analyze"><span class="dot">○</span> Analyzing PDF type…</div>
-      <div class="step" id="step-ocr"><span class="dot">○</span> OCR / text extraction…</div>
-      <div class="step" id="step-links"><span class="dot">○</span> Removing links…</div>
-      <div class="step" id="step-wm"><span class="dot">○</span> Applying watermark…</div>
-      <div class="step" id="step-export"><span class="dot">○</span> Exporting clean PDF…</div>
-    </div>
-  </div>
+    <script>
+      const fileInput = document.getElementById("file-input");
+      const dropZone = document.getElementById("drop-zone");
+      const fileName = document.getElementById("file-name");
+      const processBtn = document.getElementById("process-btn");
+      const actionArea = document.getElementById("action-area");
+      const progressArea = document.getElementById("progress-area");
+      const resultArea = document.getElementById("result-area");
+      const errorBox = document.getElementById("error-box");
 
-  <div id="result-area">
-    <div class="result-icon">✅</div>
-    <div class="result-title">Enhancement Complete</div>
-    <div class="result-stats" id="result-stats"></div>
-    <a id="download-btn" href="#">⬇ Download Enhanced PDF</a>
-    <button id="reset-btn">Process another</button>
-  </div>
-</div>
+      let selectedFile = null;
 
-<footer>
-  PDF Enhancer — runs 100% locally in Docker<br>
-  Your files never leave your machine
-</footer>
+      // Drag-and-drop
+      dropZone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        dropZone.classList.add("drag-over");
+      });
+      dropZone.addEventListener("dragleave", () =>
+        dropZone.classList.remove("drag-over"),
+      );
+      dropZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropZone.classList.remove("drag-over");
+        const f = e.dataTransfer.files[0];
+        if (f) setFile(f);
+      });
+      fileInput.addEventListener("change", () => {
+        if (fileInput.files[0]) setFile(fileInput.files[0]);
+      });
 
-<script>
-const fileInput = document.getElementById('file-input');
-const dropZone = document.getElementById('drop-zone');
-const fileName = document.getElementById('file-name');
-const processBtn = document.getElementById('process-btn');
-const actionArea = document.getElementById('action-area');
-const progressArea = document.getElementById('progress-area');
-const resultArea = document.getElementById('result-area');
-const errorBox = document.getElementById('error-box');
+      function setFile(f) {
+        selectedFile = f;
+        fileName.textContent = `📎 ${f.name} (${(f.size / 1024 / 1024).toFixed(1)} MB)`;
+        processBtn.disabled = false;
+        processBtn.textContent = "Enhance PDF →";
+      }
 
-let selectedFile = null;
+      // Opacity label
+      const opacitySlider = document.getElementById("wm-opacity");
+      const opacityVal = document.getElementById("opacity-val");
+      opacitySlider.addEventListener("input", () => {
+        opacityVal.textContent = opacitySlider.value + "%";
+      });
 
-// Drag-and-drop
-dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
-dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
-dropZone.addEventListener('drop', e => {
-  e.preventDefault();
-  dropZone.classList.remove('drag-over');
-  const f = e.dataTransfer.files[0];
-  if (f) setFile(f);
-});
-fileInput.addEventListener('change', () => { if (fileInput.files[0]) setFile(fileInput.files[0]); });
+      // Step helpers
+      function setStep(id, state) {
+        const el = document.getElementById(id);
+        el.className = "step " + state;
+        el.querySelector(".dot").textContent =
+          state === "done" ? "✓" : state === "active" ? "●" : "○";
+      }
 
-function setFile(f) {
-  selectedFile = f;
-  fileName.textContent = `📎 ${f.name} (${(f.size/1024/1024).toFixed(1)} MB)`;
-  processBtn.disabled = false;
-  processBtn.textContent = 'Enhance PDF →';
-}
+      let stepTimer = null;
+      function simulateSteps(hasOCR, hasWM) {
+        const allSteps = [
+          "step-upload",
+          "step-analyze",
+          "step-ocr",
+          "step-links",
+          "step-wm",
+          "step-export",
+        ];
+        const steps = ["step-upload", "step-analyze"];
+        if (hasOCR) steps.push("step-ocr");
+        steps.push("step-links");
+        if (hasWM) steps.push("step-wm");
+        steps.push("step-export");
 
-// Opacity label
-const opacitySlider = document.getElementById('wm-opacity');
-const opacityVal = document.getElementById('opacity-val');
-opacitySlider.addEventListener('input', () => { opacityVal.textContent = opacitySlider.value + '%'; });
+        let idx = 0;
+        setStep(steps[0], "active");
 
-// Step helpers
-function setStep(id, state) {
-  const el = document.getElementById(id);
-  el.className = 'step ' + state;
-  el.querySelector('.dot').textContent = state === 'done' ? '✓' : state === 'active' ? '●' : '○';
-}
+        stepTimer = setInterval(() => {
+          if (idx < steps.length) {
+            if (idx > 0) setStep(steps[idx - 1], "done");
+            setStep(steps[idx], "active");
+            idx++;
+          }
+        }, 1800);
+      }
 
-let stepTimer = null;
-function simulateSteps(hasOCR, hasWM) {
-  const allSteps = ['step-upload','step-analyze','step-ocr','step-links','step-wm','step-export'];
-  const steps = ['step-upload','step-analyze'];
-  if (hasOCR) steps.push('step-ocr');
-  steps.push('step-links');
-  if (hasWM) steps.push('step-wm');
-  steps.push('step-export');
+      processBtn.addEventListener("click", async () => {
+        if (!selectedFile) return;
 
-  let idx = 0;
-  setStep(steps[0], 'active');
+        const hasOCR = document.getElementById("opt-ocr").checked;
+        const hasWM = !!document.getElementById("wm-text").value.trim();
 
-  stepTimer = setInterval(() => {
-    if (idx < steps.length) {
-      if (idx > 0) setStep(steps[idx-1], 'done');
-      setStep(steps[idx], 'active');
-      idx++;
-    }
-  }, 1800);
-}
+        actionArea.style.display = "none";
+        progressArea.style.display = "block";
+        resultArea.style.display = "none";
+        errorBox.style.display = "none";
 
-processBtn.addEventListener('click', async () => {
-  if (!selectedFile) return;
+        simulateSteps(hasOCR, hasWM);
 
-  const hasOCR = document.getElementById('opt-ocr').checked;
-  const hasWM = !!document.getElementById('wm-text').value.trim();
+        const form = new FormData();
+        form.append("file", selectedFile);
+        form.append("ocr_enabled", hasOCR);
+        form.append(
+          "remove_links",
+          document.getElementById("opt-remove-links").checked,
+        );
+        form.append(
+          "remove_link_text",
+          document.getElementById("opt-remove-link-text").checked,
+        );
+        form.append(
+          "output_quality",
+          document.getElementById("opt-quality").checked ? "ultra" : "high",
+        );
+        form.append(
+          "reconstruction_mode",
+          document.getElementById("reconstruction-mode").value,
+        );
+        form.append(
+          "watermark_text",
+          document.getElementById("wm-text").value.trim(),
+        );
+        form.append(
+          "watermark_opacity",
+          (parseInt(opacitySlider.value) / 100).toFixed(2),
+        );
+        form.append(
+          "watermark_color",
+          document.getElementById("wm-color").value,
+        );
 
-  actionArea.style.display = 'none';
-  progressArea.style.display = 'block';
-  resultArea.style.display = 'none';
-  errorBox.style.display = 'none';
+        try {
+          const res = await fetch("/enhance", { method: "POST", body: form });
+          const data = await res.json();
+          clearInterval(stepTimer);
 
-  simulateSteps(hasOCR, hasWM);
+          if (!res.ok || data.error)
+            throw new Error(data.error || "Processing failed");
 
-  const form = new FormData();
-  form.append('file', selectedFile);
-  form.append('ocr_enabled', hasOCR);
-  form.append('remove_links', document.getElementById('opt-remove-links').checked);
-  form.append('remove_link_text', document.getElementById('opt-remove-link-text').checked);
-  form.append('output_quality', document.getElementById('opt-quality').checked ? 'high' : 'normal');
-  form.append('watermark_text', document.getElementById('wm-text').value.trim());
-  form.append('watermark_opacity', (parseInt(opacitySlider.value)/100).toFixed(2));
-  form.append('watermark_color', document.getElementById('wm-color').value);
+          // Mark all steps done
+          [
+            "step-upload",
+            "step-analyze",
+            "step-ocr",
+            "step-links",
+            "step-wm",
+            "step-export",
+          ].forEach((s) => setStep(s, "done"));
 
-  try {
-    const res = await fetch('/enhance', { method: 'POST', body: form });
-    const data = await res.json();
-    clearInterval(stepTimer);
+          setTimeout(() => showResult(data), 600);
+        } catch (err) {
+          clearInterval(stepTimer);
+          progressArea.style.display = "none";
+          actionArea.style.display = "block";
+          errorBox.style.display = "block";
+          errorBox.textContent = "⚠ " + err.message;
+        }
+      });
 
-    if (!res.ok || data.error) throw new Error(data.error || 'Processing failed');
+      function showResult(data) {
+        progressArea.style.display = "none";
+        resultArea.style.display = "block";
 
-    // Mark all steps done
-    ['step-upload','step-analyze','step-ocr','step-links','step-wm','step-export'].forEach(s => setStep(s, 'done'));
+        const s = data.stats || {};
+        const pills = [
+          `📄 ${s.pages} page${s.pages !== 1 ? "s" : ""}`,
+          s.ocr_applied ? "🔍 OCR applied" : "✏ Digital text",
+          s.links_removed > 0
+            ? `🔗 ${s.links_removed} links removed`
+            : "🔗 No links found",
+          s.watermark_added ? "💧 Watermarked" : "",
+        ]
+          .filter(Boolean)
+          .map((t) => `<span class="stat-pill">${t}</span>`)
+          .join("");
 
-    setTimeout(() => showResult(data), 600);
-  } catch (err) {
-    clearInterval(stepTimer);
-    progressArea.style.display = 'none';
-    actionArea.style.display = 'block';
-    errorBox.style.display = 'block';
-    errorBox.textContent = '⚠ ' + err.message;
-  }
-});
+        document.getElementById("result-stats").innerHTML = pills;
+        document.getElementById("download-btn").href =
+          `/download/${data.job_id}`;
+      }
 
-function showResult(data) {
-  progressArea.style.display = 'none';
-  resultArea.style.display = 'block';
-
-  const s = data.stats || {};
-  const pills = [
-    `📄 ${s.pages} page${s.pages !== 1 ? 's' : ''}`,
-    s.ocr_applied ? '🔍 OCR applied' : '✏ Digital text',
-    s.links_removed > 0 ? `🔗 ${s.links_removed} links removed` : '🔗 No links found',
-    s.watermark_added ? '💧 Watermarked' : '',
-  ].filter(Boolean).map(t => `<span class="stat-pill">${t}</span>`).join('');
-
-  document.getElementById('result-stats').innerHTML = pills;
-  document.getElementById('download-btn').href = `/download/${data.job_id}`;
-}
-
-document.getElementById('reset-btn').addEventListener('click', () => {
-  selectedFile = null;
-  fileInput.value = '';
-  fileName.textContent = '';
-  processBtn.disabled = true;
-  processBtn.textContent = 'Select a PDF to begin →';
-  resultArea.style.display = 'none';
-  actionArea.style.display = 'block';
-  errorBox.style.display = 'none';
-  // Reset step indicators
-  ['step-upload','step-analyze','step-ocr','step-links','step-wm','step-export'].forEach((s,i) => setStep(s, i===0?'active':''));
-  document.getElementById('step-upload').className = 'step';
-});
-</script>
-</body>
+      document.getElementById("reset-btn").addEventListener("click", () => {
+        selectedFile = null;
+        fileInput.value = "";
+        fileName.textContent = "";
+        processBtn.disabled = true;
+        processBtn.textContent = "Select a PDF to begin →";
+        resultArea.style.display = "none";
+        actionArea.style.display = "block";
+        errorBox.style.display = "none";
+        // Reset step indicators
+        [
+          "step-upload",
+          "step-analyze",
+          "step-ocr",
+          "step-links",
+          "step-wm",
+          "step-export",
+        ].forEach((s, i) => setStep(s, i === 0 ? "active" : ""));
+        document.getElementById("step-upload").className = "step";
+      });
+    </script>
+  </body>
 </html>

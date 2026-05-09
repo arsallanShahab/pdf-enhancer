@@ -1,6 +1,6 @@
 """
 PDF Enhancement Engine
-- OCR for scanned PDFs (makes text selectable/searchable)
+- OCR for scanned PDFs (searchable overlay or word-like text rebuild)
 - Remove hyperlinks and optional link text (including image-baked URLs)
 - Add custom watermark with proper opacity
 - Clean and rebuild PDF with proper metadata
@@ -10,9 +10,10 @@ import os
 import io
 import re
 import logging
+import tempfile
 
 import fitz  # PyMuPDF
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 import pytesseract
 from pdf2image import convert_from_path
 from reportlab.lib.utils import ImageReader
@@ -32,10 +33,12 @@ class PDFProcessor:
 
     def process(self) -> dict:
         doc = fitz.open(self.input_path)
+        reconstruction_mode = self.options.get('reconstruction_mode', 'auto')
         stats = {
             'pages': len(doc),
             'links_removed': 0,
             'ocr_applied': False,
+            'reconstruction_mode': reconstruction_mode,
             'watermark_added': bool(self.options.get('watermark_text')),
         }
 
@@ -47,7 +50,8 @@ class PDFProcessor:
             self._ocr_pipeline(doc, stats)
             stats['ocr_applied'] = True
         else:
-            stats['links_removed'] = self._remove_links(doc)
+            if self.options.get('remove_links', True) or self.options.get('remove_link_text'):
+                stats['links_removed'] = self._remove_links(doc)
             doc.save(self.output_path, garbage=4, deflate=True, clean=True)
 
         if self.options.get('watermark_text'):
@@ -66,13 +70,17 @@ class PDFProcessor:
         """Remove hyperlink annotations and optionally white-out visible URL text."""
         removed = 0
         for page in doc:
-            for link in page.get_links():
-                page.delete_link(link)
-                removed += 1
+            if self.options.get('remove_links', True):
+                for link in page.get_links():
+                    page.delete_link(link)
+                    removed += 1
 
-            annots_to_delete = [a for a in page.annots() if a.type[0] == fitz.PDF_ANNOT_LINK]
-            for annot in annots_to_delete:
-                page.delete_annot(annot)
+                annots_iter = page.annots()
+                annots_to_delete = []
+                if annots_iter:
+                    annots_to_delete = [a for a in annots_iter if a.type[0] == fitz.PDF_ANNOT_LINK]
+                for annot in annots_to_delete:
+                    page.delete_annot(annot)
 
             if self.options.get('remove_link_text'):
                 for block in page.get_text("dict")["blocks"]:
@@ -93,12 +101,21 @@ class PDFProcessor:
         1. Render pages to high-res PNG images
         2. Optionally paint over URL regions detected by OCR (image-baked URLs)
         3. Rebuild as searchable PDF (image background + invisible text layer)
+           or as word-like text-first PDF from OCR layout
         """
-        stats['links_removed'] = self._remove_links(doc)
+        if self.options.get('remove_links', True):
+            stats['links_removed'] = self._remove_links(doc)
 
         # FIX 1: track actual DPI so px_to_pt is always correct
-        dpi = 300 if self.options.get('output_quality') == 'high' else 200
+        quality = self.options.get('output_quality', 'high')
+        dpi_map = {
+            'high': 300,
+            'ultra': 400,
+            'normal': 200
+        }
+        dpi = dpi_map.get(quality, 300)
         self._render_dpi = dpi
+        reconstruction_mode = self.options.get('reconstruction_mode', 'auto')
 
         logger.info(f"Converting pages to images at {dpi} DPI...")
         images = convert_from_path(
@@ -108,14 +125,20 @@ class PDFProcessor:
             thread_count=2
         )
 
-        tmp_dir = '/tmp/pdf_ocr_pages'
+        tmp_dir = os.path.join(tempfile.gettempdir(), 'pdf_ocr_pages')
         os.makedirs(tmp_dir, exist_ok=True)
 
         page_pdfs = []
         for i, img in enumerate(images):
             logger.info(f"  OCR page {i+1}/{len(images)}")
             page_pdf_path = os.path.join(tmp_dir, f"page_{i:04d}.pdf")
-            self._render_ocr_page(img, page_pdf_path)
+            if reconstruction_mode == 'word_like':
+                self._render_word_like_page(img, page_pdf_path)
+            elif reconstruction_mode == 'searchable_image':
+                self._render_searchable_image_page(img, page_pdf_path)
+            else:
+                # Auto mode: favor text-first output for scanned sources
+                self._render_word_like_page(img, page_pdf_path)
             page_pdfs.append(page_pdf_path)
 
         self._merge_pdfs(page_pdfs, self.output_path)
@@ -126,36 +149,37 @@ class PDFProcessor:
             except Exception:
                 pass
 
-    def _render_ocr_page(self, pil_image: Image.Image, output_path: str):
-        """
-        Render one page:
-        - Optionally erase URL regions from the PIL image (fixes image-baked URLs like footer)
-        - Embed as lossless PNG background (fixes blur vs JPEG)
-        - Overlay invisible OCR text for searchability
-        """
-        # Normalise mode early
-        if pil_image.mode not in ('RGB',):
+    def _enhance_scanned_image(self, pil_image: Image.Image) -> Image.Image:
+        """Improve scanned page readability before OCR/rendering."""
+        if pil_image.mode != 'RGB':
             pil_image = pil_image.convert('RGB')
 
+        # Light denoise + sharper edges + contrast boost for crisper text.
+        pil_image = ImageEnhance.Contrast(pil_image).enhance(1.5)
+        pil_image = ImageEnhance.Sharpness(pil_image).enhance(2.0)
+        pil_image = pil_image.filter(ImageFilter.UnsharpMask(radius=2, percent=150, threshold=3))
+        pil_image = ImageOps.autocontrast(pil_image, cutoff=1)
+        return pil_image
+
+    def _render_searchable_image_page(self, pil_image: Image.Image, output_path: str):
+        """
+        Render one page as a crisp image with invisible OCR layer.
+        Best when original layout fidelity is more important than text-native output.
+        """
+        pil_image = self._enhance_scanned_image(pil_image)
         img_w, img_h = pil_image.size
         dpi = getattr(self, '_render_dpi', 300)
-        # FIX 1: use actual render DPI for correct pt scaling
         px_to_pt = 72.0 / dpi
 
-        # Run OCR once; reuse data for both URL removal and text overlay
         ocr_data = pytesseract.image_to_data(
             pil_image,
             output_type=pytesseract.Output.DICT,
             config='--oem 1 --psm 3'
         )
 
-        # FIX 2: paint over URL tokens directly on the PIL image pixels.
-        # This handles URLs baked into the scanned image (e.g. https://www.makaut.com footer).
-        # We group adjacent URL tokens on the same line into a single wider rect for a clean cover.
         if self.options.get('remove_link_text'):
             draw = ImageDraw.Draw(pil_image)
             n = len(ocr_data['text'])
-            # Group tokens by (block_num, par_num, line_num) to merge adjacent URL pieces
             line_url_boxes: dict = {}
             for j in range(n):
                 word = ocr_data['text'][j]
@@ -180,22 +204,21 @@ class PDFProcessor:
 
         page_w_pt = img_w * px_to_pt
         page_h_pt = img_h * px_to_pt
-
         c = canvas.Canvas(output_path, pagesize=(page_w_pt, page_h_pt))
 
-        # FIX 1: save as lossless PNG — eliminates JPEG compression blur entirely
         img_buf = io.BytesIO()
         pil_image.save(img_buf, format='PNG', optimize=False)
         img_buf.seek(0)
         c.drawImage(ImageReader(img_buf), 0, 0, width=page_w_pt, height=page_h_pt)
 
-        # Invisible text overlay for searchability / copy-paste
         c.setFillColorRGB(0, 0, 0, alpha=0)
-
         n = len(ocr_data['text'])
         for j in range(n):
             word = ocr_data['text'][j]
-            conf = int(ocr_data['conf'][j])
+            try:
+                conf = int(float(ocr_data['conf'][j]))
+            except Exception:
+                conf = -1
             if not word.strip() or conf < 30:
                 continue
             if self.options.get('remove_link_text') and URL_RE.search(word):
@@ -205,24 +228,80 @@ class PDFProcessor:
             y_top = ocr_data['top'][j] * px_to_pt
             w = ocr_data['width'][j] * px_to_pt
             h = ocr_data['height'][j] * px_to_pt
-
             if w <= 0 or h <= 0:
                 continue
 
             y_rl = page_h_pt - y_top - h
             font_size = max(h * 0.85, 4)
+            c.setFont('Helvetica', font_size)
+            text_w = c.stringWidth(word, 'Helvetica', font_size)
+            if text_w <= 0:
+                continue
+            c.saveState()
+            c.translate(x, y_rl)
+            c.scale(min(w / text_w, 2.0), 1.0)
+            c.drawString(0, 0, word)
+            c.restoreState()
 
+        c.save()
+
+    def _render_word_like_page(self, pil_image: Image.Image, output_path: str):
+        """
+        Build a text-first PDF page from OCR layout so it behaves more like a native PDF.
+        """
+        pil_image = self._enhance_scanned_image(pil_image)
+        img_w, img_h = pil_image.size
+        dpi = getattr(self, '_render_dpi', 300)
+        px_to_pt = 72.0 / dpi
+        page_w_pt = img_w * px_to_pt
+        page_h_pt = img_h * px_to_pt
+
+        ocr_data = pytesseract.image_to_data(
+            pil_image,
+            output_type=pytesseract.Output.DICT,
+            config='--oem 1 --psm 6'
+        )
+
+        c = canvas.Canvas(output_path, pagesize=(page_w_pt, page_h_pt))
+        c.setFillColorRGB(0, 0, 0)
+        current_key = None
+        cursor_x = 0.0
+        cursor_y = 0.0
+        space_pt = 0.0
+
+        n = len(ocr_data['text'])
+        for j in range(n):
+            word = ocr_data['text'][j].strip()
             try:
-                c.setFont('Helvetica', font_size)
-                text_w = c.stringWidth(word, 'Helvetica', font_size)
-                if text_w > 0:
-                    c.saveState()
-                    c.translate(x, y_rl)
-                    c.scale(min(w / text_w, 2.0), 1.0)
-                    c.drawString(0, 0, word)
-                    c.restoreState()
+                conf = int(float(ocr_data['conf'][j]))
             except Exception:
-                pass
+                conf = -1
+            if not word or conf < 45:
+                continue
+            if self.options.get('remove_link_text') and URL_RE.search(word):
+                continue
+
+            line_key = (ocr_data['block_num'][j], ocr_data['par_num'][j], ocr_data['line_num'][j])
+            x = ocr_data['left'][j] * px_to_pt
+            y_top = ocr_data['top'][j] * px_to_pt
+            h = ocr_data['height'][j] * px_to_pt
+            y = page_h_pt - y_top - h
+            font_size = max(h * 0.9, 7)
+            c.setFont('Helvetica', font_size)
+
+            if line_key != current_key:
+                c.drawString(x, y, word)
+                current_key = line_key
+                cursor_x = x + c.stringWidth(word, 'Helvetica', font_size)
+                cursor_y = y
+                space_pt = c.stringWidth(' ', 'Helvetica', font_size)
+                continue
+
+            # Maintain natural spacing while keeping line flow similar to OCR coordinates.
+            target_x = max(x, cursor_x + space_pt)
+            draw_word = f" {word}" if target_x <= (cursor_x + space_pt + 0.01) else word
+            c.drawString(target_x if draw_word == word else cursor_x, cursor_y, draw_word)
+            cursor_x = target_x + c.stringWidth(word, 'Helvetica', font_size)
 
         c.save()
 
@@ -254,7 +333,7 @@ class PDFProcessor:
             r, g, b = 0.5, 0.5, 0.5
 
         doc = fitz.open(pdf_path)
-        tmp_wm_dir = '/tmp/pdf_watermarks'
+        tmp_wm_dir = os.path.join(tempfile.gettempdir(), 'pdf_watermarks')
         os.makedirs(tmp_wm_dir, exist_ok=True)
         wm_pages = []
 

@@ -1,0 +1,33 @@
+# Git / editor / environment noise
+
+.git/
+.gitignore
+.vscode/
+.idea/
+.venv/
+venv/
+env/
+ENV/
+.env
+.env.*
+
+# Python caches and test artifacts
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local runtime/output data
+
+uploads/
+outputs/
+*.log
+
+# OS files
+
+.DS_Store
+Thumbs.db
