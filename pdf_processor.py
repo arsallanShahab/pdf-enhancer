@@ -41,6 +41,8 @@ class PDFProcessor:
 
     def process(self) -> dict:
         doc = fitz.open(self.input_path)
+        export_markdown = self.options.get('export_markdown', False)
+        working_pdf_path = self.output_path if not export_markdown else f"{self.output_path}_tmp.pdf"
         reconstruction_mode = self.options.get('reconstruction_mode', 'auto')
         stats = {
             'pages': len(doc),
@@ -58,20 +60,15 @@ class PDFProcessor:
 
         if is_scanned and self.options.get('ocr_enabled'):
             logger.info("Applying OCR pipeline...")
-            self._ocr_pipeline(doc, stats)
+            self._ocr_pipeline(doc, stats, working_pdf_path)
             stats['ocr_applied'] = True
         else:
             if self.options.get('remove_links', True) or self.options.get('remove_link_text') or self.options.get('redact_pii'):
                 stats['links_removed'] = self._remove_links_and_pii(doc)
             
-            # Save properly handling output_path which might skip the zip if export_markdown is True
-            temp_pdf_path = self.output_path if not self.options.get('export_markdown') else self.output_path + "_tmp.pdf"
-            doc.save(temp_pdf_path, garbage=4, deflate=True, clean=True)
-            self._temp_pdf = temp_pdf_path
+            doc.save(working_pdf_path, garbage=4, deflate=True, clean=True)
 
-        # If OCR was used, self.output_path contains the merged PDF, 
-        # so lets keep a reference to where the PDF is right now.
-        pdf_file_path = getattr(self, '_temp_pdf', self.output_path)
+        pdf_file_path = working_pdf_path
 
         if self.options.get('remove_metadata'):
             self._remove_pdf_metadata(pdf_file_path)
@@ -84,8 +81,7 @@ class PDFProcessor:
             
         doc.close()
         
-        if self.options.get('export_markdown'):
-            import zipfile
+        if export_markdown:
             md_path = self.output_path + ".md"
             self._extract_markdown(pdf_file_path, md_path)
             
@@ -93,8 +89,10 @@ class PDFProcessor:
                 zipf.write(pdf_file_path, os.path.basename(self.input_path).replace('.pdf', '_enhanced.pdf'))
                 zipf.write(md_path, os.path.basename(self.input_path).replace('.pdf', '.md'))
                 
-            os.remove(pdf_file_path)
-            os.remove(md_path)
+            if os.path.exists(pdf_file_path):
+                os.remove(pdf_file_path)
+            if os.path.exists(md_path):
+                os.remove(md_path)
 
         return stats
 
@@ -148,7 +146,7 @@ class PDFProcessor:
                                         break
         return removed
 
-    def _ocr_pipeline(self, doc, stats: dict):
+    def _ocr_pipeline(self, doc, stats: dict, output_path: str):
         """
         Full OCR pipeline:
         1. Render pages to high-res PNG images
@@ -194,7 +192,7 @@ class PDFProcessor:
                 self._render_word_like_page(img, page_pdf_path)
             page_pdfs.append(page_pdf_path)
 
-        self._merge_pdfs(page_pdfs, self.output_path)
+        self._merge_pdfs(page_pdfs, output_path)
 
         for p in page_pdfs:
             try:
@@ -475,6 +473,15 @@ class PDFProcessor:
 
         c.save()
 
+    def _save_doc_atomic(self, doc, pdf_path: str):
+        """Write updates to a temp file and atomically replace the original PDF."""
+        target_dir = os.path.dirname(pdf_path) or None
+        fd, tmp_path = tempfile.mkstemp(prefix='pdf_edit_', suffix='.pdf', dir=target_dir)
+        os.close(fd)
+        doc.save(tmp_path, garbage=4, deflate=True, clean=True)
+        doc.close()
+        os.replace(tmp_path, pdf_path)
+
     def _add_invisible_watermark(self, pdf_path: str):
         """Injects a hidden string into the PDF as an invisible text layer"""
         text = self.options['inv_watermark']
@@ -489,8 +496,7 @@ class PDFProcessor:
                 fill_opacity=0, 
                 stroke_opacity=0
             )
-        doc.saveIncore()
-        doc.close()
+        self._save_doc_atomic(doc, pdf_path)
 
     def _remove_pdf_metadata(self, pdf_path: str):
         """Strips out all hidden PDF metadata fields for privacy."""
@@ -505,8 +511,7 @@ class PDFProcessor:
             "subject": "",
             "keywords": ""
         })
-        doc.saveIncore()
-        doc.close()
+        self._save_doc_atomic(doc, pdf_path)
 
     def _extract_markdown(self, pdf_path: str, out_md_path: str):
         """Converts structural text blocks from the PDF into reasonable Markdown."""

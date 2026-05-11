@@ -36,14 +36,15 @@ Subsequent starts are instant.
 
 ## Usage
 
-1. Drop any PDF onto the web UI
+1. Drop one or multiple PDFs onto the web UI
 2. Toggle the options you want
 3. Optionally type a watermark text
 4. Hit **Enhance PDF**
 5. Download the result
 
 Enhanced files are also saved to `./outputs/` on your machine and downloaded as:
-`<original_file_name>_enhanced.pdf`
+- Single file: `<original_file_name>_enhanced.pdf`
+- Multiple files: `bulk_enhanced_<job_id>.zip`
 
 ## Stop / restart
 

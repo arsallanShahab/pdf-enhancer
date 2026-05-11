@@ -1,6 +1,7 @@
 import os
 import uuid
 import logging
+import shutil
 import zipfile
 from flask import Flask, request, jsonify, send_file, render_template
 from werkzeug.utils import secure_filename
@@ -21,6 +22,32 @@ os.makedirs(OUTPUT_FOLDER, exist_ok=True)
 job_outputs = {}
 
 
+def _extract_uploaded_files(req):
+    files = []
+    seen = set()
+    for key in ('file', 'file[]', 'files'):
+        for uploaded in req.files.getlist(key):
+            if not uploaded or not uploaded.filename or not uploaded.filename.strip():
+                continue
+            marker = id(uploaded)
+            if marker in seen:
+                continue
+            seen.add(marker)
+            files.append(uploaded)
+    return files
+
+
+def _unique_name(name, used_names):
+    base, ext = os.path.splitext(name)
+    candidate = name
+    counter = 2
+    while candidate.lower() in used_names:
+        candidate = f"{base}_{counter}{ext}"
+        counter += 1
+    used_names.add(candidate.lower())
+    return candidate
+
+
 @app.route('/')
 def index():
     return render_template('index.html')
@@ -28,7 +55,7 @@ def index():
 
 @app.route('/enhance', methods=['POST'])
 def enhance_pdf():
-    files = request.files.getlist('file')
+    files = _extract_uploaded_files(request)
     if not files or len(files) == 0:
         return jsonify({'error': 'No file provided'}), 400
 
@@ -56,36 +83,35 @@ def enhance_pdf():
     is_bulk = len(files) > 1
 
     if is_bulk:
-        enhanced_name = f"bulk_enhanced_{job_id}.zip"
-        output_path = os.path.join(OUTPUT_FOLDER, enhanced_name)
+        download_name = f"bulk_enhanced_{job_id}.zip"
+        output_path = os.path.join(OUTPUT_FOLDER, download_name)
     else:
         file = files[0]
         safe_name = secure_filename(file.filename) or 'document.pdf'
         base_name, _ = os.path.splitext(safe_name)
-        if options['export_markdown']:
-            enhanced_name = f"{base_name}_enhanced.zip"
-        else:
-            enhanced_name = f"{base_name}_enhanced.pdf"
-            
-        output_path = os.path.join(OUTPUT_FOLDER, enhanced_name)
-        if os.path.exists(output_path):
-            output_path = os.path.join(OUTPUT_FOLDER, f"{base_name}_enhanced_{job_id}{'.zip' if options['export_markdown'] else '.pdf'}")
-            enhanced_name = os.path.basename(output_path)
-            
-    job_outputs[job_id] = {'path': output_path, 'download_name': enhanced_name}
+        ext = '.zip' if options['export_markdown'] else '.pdf'
+        download_name = f"{base_name}_enhanced{ext}"
+        # Keep internal file path unique while preserving a stable download name.
+        output_path = os.path.join(OUTPUT_FOLDER, f"{base_name}_enhanced_{job_id}{ext}")
 
+    job_outputs[job_id] = {'path': output_path, 'download_name': download_name}
+
+    temp_paths = []
     try:
-        combined_stats = {'pages': 0, 'links_removed': 0, 'ocr_applied': False, 'files_processed': 0}
+        combined_stats = {'pages': 0, 'links_removed': 0, 'ocr_applied': False, 'files_processed': 0, 'watermark_added': False}
         
         if is_bulk:
+            used_archive_names = set()
             with zipfile.ZipFile(output_path, 'w', zipfile.ZIP_DEFLATED) as bulk_zip:
                 for idx, file in enumerate(files):
                     safe_name = secure_filename(file.filename) or f'document_{idx}.pdf'
                     input_path = os.path.join(UPLOAD_FOLDER, f"{job_id}_{idx}_input.pdf")
+                    temp_paths.append(input_path)
                     file.save(input_path)
                     
                     # For bulk items that generate zip locally (export_markdown), we extract its contents
                     sub_out_path = os.path.join(UPLOAD_FOLDER, f"{job_id}_{idx}_output{'.zip' if options['export_markdown'] else '.pdf'}")
+                    temp_paths.append(sub_out_path)
                     
                     processor = PDFProcessor(input_path, sub_out_path, options)
                     res = processor.process()
@@ -93,32 +119,34 @@ def enhance_pdf():
                     combined_stats['pages'] += res.get('pages', 0)
                     combined_stats['links_removed'] += res.get('links_removed', 0)
                     combined_stats['ocr_applied'] = combined_stats['ocr_applied'] or res.get('ocr_applied', False)
+                    combined_stats['watermark_added'] = combined_stats['watermark_added'] or res.get('watermark_added', False)
                     combined_stats['files_processed'] += 1
                     
                     # Add to bulk zip
                     if options['export_markdown']:
                         with zipfile.ZipFile(sub_out_path, 'r') as sub_zip:
+                            base_dir_name = _unique_name(os.path.splitext(safe_name)[0], used_archive_names)
                             for zip_info in sub_zip.infolist():
-                                # prepend the filename to avoid collisions
-                                base_dir_name = os.path.splitext(safe_name)[0]
-                                bulk_zip.writestr(f"{base_dir_name}/{zip_info.filename}", sub_zip.read(zip_info.filename))
+                                if zip_info.is_dir():
+                                    continue
+                                arcname = f"{base_dir_name}/{zip_info.filename}"
+                                with sub_zip.open(zip_info, 'r') as src, bulk_zip.open(arcname, 'w') as dst:
+                                    shutil.copyfileobj(src, dst, length=1024 * 1024)
                     else:
-                        bulk_zip.write(sub_out_path, safe_name.replace('.pdf', '_enhanced.pdf'))
-                        
-                    os.remove(input_path)
-                    os.remove(sub_out_path)
+                        enhanced_pdf_name = _unique_name(f"{os.path.splitext(safe_name)[0]}_enhanced.pdf", used_archive_names)
+                        bulk_zip.write(sub_out_path, enhanced_pdf_name)
                     
             result = combined_stats
         else:
             file = files[0]
             input_path = os.path.join(UPLOAD_FOLDER, f"{job_id}_input.pdf")
+            temp_paths.append(input_path)
             file.save(input_path)
             logger.info(f"Job {job_id}: Processing {file.filename}")
             
             processor = PDFProcessor(input_path, output_path, options)
             result = processor.process()
             result['files_processed'] = 1
-            os.remove(input_path)
             
         logger.info(f"Job {job_id}: Done — {result}")
         return jsonify({
@@ -127,8 +155,16 @@ def enhance_pdf():
             'stats': result
         })
     except Exception as e:
+        job_outputs.pop(job_id, None)
         logger.error(f"Job {job_id}: Failed — {e}", exc_info=True)
         return jsonify({'error': str(e)}), 500
+    finally:
+        for path in temp_paths:
+            if os.path.exists(path):
+                try:
+                    os.remove(path)
+                except OSError:
+                    logger.warning(f"Job {job_id}: Failed to remove temp file {path}")
 
 
 @app.route('/download/<job_id>')
