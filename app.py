@@ -77,6 +77,9 @@ def enhance_pdf():
         'redact_pii': request.form.get('redact_pii', 'false') == 'true',
         'inv_watermark': request.form.get('inv_watermark', '').strip(),
         'export_markdown': request.form.get('export_markdown', 'false') == 'true',
+        'remove_bottom_content': request.form.get('remove_bottom_content', 'false') == 'true',
+        'bottom_crop_pct': float(request.form.get('bottom_crop_pct', '20')),
+        'ocr_lang_hindi': request.form.get('ocr_lang_hindi', 'false') == 'true',
     }
 
     job_id = str(uuid.uuid4())[:8]
@@ -182,4 +185,4 @@ def download(job_id):
 
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000, debug=False)
+    app.run(host='0.0.0.0', port=7171, debug=False)

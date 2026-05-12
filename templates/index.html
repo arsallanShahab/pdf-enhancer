@@ -553,6 +553,33 @@
               <span class="slider"></span>
             </label>
           </div>
+          <div class="toggle-row">
+            <div class="toggle-label">
+              Hindi OCR
+              <small>Add Hindi language support</small>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="opt-hindi" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row" style="grid-column: 1 / -1">
+            <div class="toggle-label">
+              Remove Bottom Content
+              <small>Erase promo text / watermarks from bottom of pages</small>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="opt-remove-bottom" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div id="bottom-crop-row" style="display:none; margin-bottom: 14px;">
+          <div class="field">
+            <label>Bottom Crop &nbsp;<span class="opacity-val" id="bottom-crop-val">20%</span></label>
+            <input type="range" id="bottom-crop-pct" min="5" max="45" value="20" />
+          </div>
         </div>
 
         <div class="section-label" style="margin-top: 4px">Output Style</div>
@@ -749,6 +776,18 @@
         opacityVal.textContent = opacitySlider.value + "%";
       });
 
+      // Bottom crop label + show/hide slider
+      const bottomCropSlider = document.getElementById("bottom-crop-pct");
+      const bottomCropVal = document.getElementById("bottom-crop-val");
+      const bottomCropRow = document.getElementById("bottom-crop-row");
+      const optRemoveBottom = document.getElementById("opt-remove-bottom");
+      bottomCropSlider.addEventListener("input", () => {
+        bottomCropVal.textContent = bottomCropSlider.value + "%";
+      });
+      optRemoveBottom.addEventListener("change", () => {
+        bottomCropRow.style.display = optRemoveBottom.checked ? "block" : "none";
+      });
+
       // Step helpers
       function setStep(id, state) {
         const el = document.getElementById(id);
@@ -844,6 +883,18 @@
         form.append(
           "export_markdown",
           document.getElementById("opt-export-markdown").checked,
+        );
+        form.append(
+          "remove_bottom_content",
+          document.getElementById("opt-remove-bottom").checked,
+        );
+        form.append(
+          "bottom_crop_pct",
+          document.getElementById("bottom-crop-pct").value,
+        );
+        form.append(
+          "ocr_lang_hindi",
+          document.getElementById("opt-hindi").checked,
         );
 
         try {
